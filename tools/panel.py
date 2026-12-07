@@ -9,13 +9,20 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import serial
 from console import all_ports, find_board_ports, open_serial
-from protocol import LineBuffer, decode_event, encode_command, pgm_image, redact
+from protocol import CAMERA, DAYS, MIN_SIDE, LineBuffer, decode_event, encode_command, pgm_image, redact, split_organizer
 
 STATES = {"idle": "CONFIGURAÇÃO — agenda parada", "armed": "AGENDADO — aguardando o horário",
           "monitoring": "VERIFICANDO A DOSE", "removed": "RETIRADA CONFIRMADA",
           "not_loaded": "COMPARTIMENTO VAZIO NO HORÁRIO", "alert": "ALERTA — dose ainda presente",
           "late_removed": "RETIRADA COM ATRASO", "fault": "FALHA — retirada não confirmada"}
 LABELS = {"present": "PRESENTE", "empty": "VAZIO", "unknown": "INCONCLUSIVA"}
+ZOOM = 480 / CAMERA[0]  # canvas pixels per camera pixel
+WHOLE, SAME = "Organizador inteiro (divide em 7)", "Um compartimento para todos os dias"
+
+
+def day_name(event):
+    day = event.get("day", -1)
+    return DAYS[day] if isinstance(day, int) and 0 <= day < len(DAYS) else None
 
 
 def describe(event, cmd=None):
@@ -29,7 +36,7 @@ def describe(event, cmd=None):
         label = LABELS.get(event.get("label"), event.get("label"))
         if not event.get("captured"):
             return f"Leitura {label}: câmera sem imagem"
-        text = (f"Leitura {label} | mancha {event['blob']} células (mínimo {event['min_cells']}), "
+        text = (f"{(day_name(event) or '?')[:3]} | Leitura {label} | mancha {event['blob']} células (mínimo {event['min_cells']}), "
                 f"diferença {event['change']:.0f} (limite {event['threshold']:.0f}), "
                 f"brilho {event['offset']:+.0f}, entorno {event['distance_context']:.1f}")
         if not event.get("stable"):
@@ -37,8 +44,9 @@ def describe(event, cmd=None):
                      f"entorno {event['motion_context']:.1f} (limite 8)")
         return text + f" | {event['duration_ms']:.0f} ms"
     if kind == "transition":
+        day = day_name(event)
         return (f"Estado: {STATES.get(event['from'], event['from'])} → {STATES.get(event['state'], event['state'])}"
-                + (" [TESTE]" if event.get("demo") else ""))
+                + (f" ({day})" if day else "") + (" [TESTE]" if event.get("demo") else ""))
     if kind == "notify":
         if "error" in event:
             return "Telegram: " + event["error"]
@@ -51,6 +59,8 @@ def describe(event, cmd=None):
     if kind == "clock":
         return (f"Hora obtida por {event.get('source')}: "
                 + datetime.fromtimestamp(event["epoch"]).strftime("%d/%m %H:%M:%S"))
+    if kind == "telegram_command":
+        return f"Telegram: cuidador pediu {event.get('command')}"
     if kind == "boot":
         return f"Placa iniciada: versão {event.get('version')}, motivo {event.get('reset_reason')}"
     return json.dumps(event, ensure_ascii=False)
@@ -68,7 +78,8 @@ class Panel:
         self.seq = 0
         self.last_contact = 0
         self.draw_start = None
-        self.roi = [40, 24, 80, 72]
+        self.rois = [[0, 0, 0, 0] for _ in DAYS]  # camera pixels, Sunday first
+        self.drawing = None
         self.pending = {}
         self.loaded_settings = False
         root.title("Auditor visual de medicação • configuração USB")
@@ -83,7 +94,7 @@ class Panel:
         ttk.Button(top, text="Estado", command=lambda: self.send("status")).pack(side="left")
         self.state = tk.StringVar(value="USB desconectada")
         ttk.Label(root, textvariable=self.state, font=("Arial", 16, "bold"), wraplength=950).pack(pady=6)
-        ttk.Label(root, text="Um compartimento • uma verificação por dia • avisos pelo Telegram • "
+        ttk.Label(root, text="Organizador semanal • cada dia verifica o compartimento do dia • avisos pelo Telegram • "
                              "retirada visual não comprova ingestão").pack()
         body = ttk.Frame(root, padding=10); body.pack(fill="x")
         visual = ttk.Frame(body); visual.pack(side="left", anchor="n")
@@ -92,7 +103,7 @@ class Panel:
         self.canvas.bind("<ButtonPress-1>", self.begin_roi)
         self.canvas.bind("<B1-Motion>", self.drag_roi)
         self.canvas.bind("<ButtonRelease-1>", self.end_roi)
-        ttk.Label(visual, text="Imagem sob demanda: arraste para recortar o compartimento.").pack()
+        ttk.Label(visual, text="Capture a imagem e arraste sobre ela para marcar os compartimentos.").pack()
         ttk.Button(visual, text="Capturar imagem USB", command=lambda: self.send("snapshot")).pack(side="left")
         ttk.Button(visual, text="Salvar PGM", command=self.save_image).pack(side="left")
         tabs = ttk.Notebook(body); tabs.pack(side="left", fill="both", expand=True, padx=(16, 0))
@@ -113,13 +124,22 @@ class Panel:
                                    values=["0 — pinagem não confirmada", "1 — AI Thinker / ESP32-CAM", "2 — WROVER KIT (placa RoboCore do grupo)"])
         self.profile.current(0); self.profile.pack(fill="x")
         ttk.Button(tab, text="Aplicar perfil de pinagem", command=lambda: self.send("set", profile=self.profile.current())).pack(fill="x")
-        self.roi_text = tk.StringVar(value="ROI: 40, 24, 80, 72")
-        ttk.Label(tab, textvariable=self.roi_text).pack(pady=(8, 0))
-        ttk.Button(tab, text="Salvar ROI (apaga a referência)", command=lambda: self.send("set", roi=self.roi)).pack(fill="x")
-        ttk.Button(tab, text="1. Calibrar VAZIO", command=lambda: self.send("calibrate", label="empty")).pack(fill="x", pady=(8, 3))
-        ttk.Button(tab, text="2. Conferir comprimido (opcional, não salva)",
+        ttk.Label(tab, text="Arrastar na imagem marca:").pack(anchor="w", pady=(8, 0))
+        self.target = ttk.Combobox(tab, state="readonly", width=33, values=[WHOLE, SAME, *DAYS])
+        self.target.current(0); self.target.pack(fill="x")
+        self.reverse = tk.BooleanVar(value=False)
+        ttk.Checkbutton(tab, text="Domingo embaixo/à direita na imagem", variable=self.reverse,
+                        command=self.flip).pack(anchor="w")
+        self.roi_text = tk.StringVar(value="Nenhum compartimento marcado")
+        ttk.Label(tab, textvariable=self.roi_text, wraplength=300).pack(anchor="w")
+        ttk.Button(tab, text="Desmarcar o dia escolhido", command=self.clear_day).pack(fill="x")
+        ttk.Button(tab, text="Salvar compartimentos (apaga as referências)",
+                   command=lambda: self.send("set", rois=self.rois)).pack(fill="x", pady=(3, 0))
+        ttk.Button(tab, text="1. Calibrar VAZIO (organizador todo vazio)",
+                   command=lambda: self.send("calibrate", label="empty")).pack(fill="x", pady=(8, 3))
+        ttk.Button(tab, text="2. Conferir comprimidos (opcional, não salva)",
                    command=lambda: self.send("calibrate", label="present")).pack(fill="x")
-        ttk.Button(tab, text="Testar leitura (envia ao Telegram)",
+        ttk.Button(tab, text="Testar leitura de todos (envia ao Telegram)",
                    command=lambda: self.send("sample", notify=True)).pack(fill="x", pady=3)
         ttk.Button(tab, text="Limpar calibração", command=lambda: self.send("clear_calibration")).pack(fill="x")
 
@@ -137,7 +157,11 @@ class Panel:
         self.enabled = tk.BooleanVar(value=True)
         ttk.Checkbutton(tab, text="Verificação diária ativa", variable=self.enabled).pack(anchor="w", pady=3)
         ttk.Button(tab, text="Salvar agenda", command=self.schedule).pack(fill="x", pady=3)
-        ttk.Button(tab, text="Teste: verificar em 10 s", command=lambda: self.send("arm", delay_s=10)).pack(fill="x")
+        row = ttk.Frame(tab); row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Compartimento do teste").pack(side="left")
+        self.test_day = ttk.Combobox(row, state="readonly", width=10, values=["Hoje", *DAYS])
+        self.test_day.current(0); self.test_day.pack(side="right")
+        ttk.Button(tab, text="Teste: verificar em 10 s", command=self.test).pack(fill="x")
         ttk.Button(tab, text="Cancelar verificação em andamento", command=lambda: self.send("cancel")).pack(fill="x", pady=3)
         ttk.Label(tab, text="Sem Wi-Fi, use o botão abaixo para ajustar a hora pela USB.", wraplength=300).pack(pady=(8, 0))
         ttk.Button(tab, text="Ajustar hora manualmente", command=lambda: self.send("time", epoch=int(time.time()))).pack(fill="x")
@@ -232,6 +256,10 @@ class Panel:
             messagebox.showerror("Agenda", "Use números inteiros."); return
         self.send("set", enabled=self.enabled.get(), **values)
 
+    def test(self):
+        day = self.test_day.current() - 1
+        self.send("arm", delay_s=10, **({"day": day} if day >= 0 else {}))
+
     def save_wifi(self):
         self.send("wifi", ssid=self.net["ssid"].get(), password=self.net["password"].get())
         self.net["password"].set("")
@@ -240,26 +268,64 @@ class Panel:
         self.send("telegram", token=self.net["token"].get().strip(), chat_id=self.net["chat_id"].get().strip())
         self.net["token"].set("")
 
+    def camera_point(self, event):
+        return (max(0, min(CAMERA[0], round(event.x / ZOOM))), max(0, min(CAMERA[1], round(event.y / ZOOM))))
+
     def begin_roi(self, event):
-        self.draw_start = (max(0, min(159, event.x // 3)), max(0, min(119, event.y // 3)))
+        self.draw_start = self.camera_point(event)
 
     def drag_roi(self, event):
         if self.draw_start is None:
             return
-        x, y = self.draw_start
-        ex, ey = max(0, min(160, event.x // 3)), max(0, min(120, event.y // 3))
-        self.roi = [min(x, ex), min(y, ey), abs(ex - x), abs(ey - y)]
+        (x, y), (ex, ey) = self.draw_start, self.camera_point(event)
+        self.drawing = [min(x, ex), min(y, ey), abs(ex - x), abs(ey - y)]
         self.draw_roi()
 
     def end_roi(self, event):
         self.drag_roi(event)
-        self.draw_start = None
+        self.draw_start, rect, self.drawing = None, self.drawing, None
+        if not rect or rect[2] < 4 or rect[3] < 4:
+            self.draw_roi(); return
+        target = self.target.get()
+        if target == WHOLE:
+            self.rois = split_organizer(rect, self.reverse.get())
+        elif target == SAME:
+            self.rois = [list(rect) for _ in DAYS]
+        else:
+            self.rois[DAYS.index(target)] = rect
+        self.draw_roi()
+
+    def flip(self):
+        # Same compartments, Sunday on the other end: only the day assignment is reversed.
+        if all(r[2] for r in self.rois) and len({tuple(r) for r in self.rois}) == len(DAYS):
+            self.rois.reverse(); self.draw_roi()
+
+    def clear_day(self):
+        target = self.target.get()
+        if target in DAYS:
+            self.rois[DAYS.index(target)] = [0, 0, 0, 0]
+        else:
+            self.rois = [[0, 0, 0, 0] for _ in DAYS]
+        self.draw_roi()
 
     def draw_roi(self):
-        x, y, w, h = self.roi
         self.canvas.delete("roi")
-        self.canvas.create_rectangle(x * 3, y * 3, (x + w) * 3, (y + h) * 3, outline="#ffce45", width=2, tags="roi")
-        self.roi_text.set(f"ROI: {x}, {y}, {w}, {h}")
+        z = ZOOM
+        for day, (x, y, w, h) in enumerate(self.rois):
+            if not w:
+                continue
+            small = w < MIN_SIDE or h < MIN_SIDE
+            color = "#ff5c5c" if small else "#ffce45"
+            self.canvas.create_rectangle(x * z, y * z, (x + w) * z, (y + h) * z, outline=color, width=2, tags="roi")
+            self.canvas.create_text(x * z + 4, y * z + 3, text=DAYS[day][:3], anchor="nw", fill=color,
+                                    font=("Arial", 10, "bold"), tags="roi")
+        if self.drawing:
+            x, y, w, h = self.drawing
+            self.canvas.create_rectangle(x * z, y * z, (x + w) * z, (y + h) * z, outline="#5cd6ff", width=2, dash=(4, 2), tags="roi")
+        marked = [DAYS[d][:3] for d, r in enumerate(self.rois) if r[2]]
+        small = [DAYS[d][:3] for d, r in enumerate(self.rois) if r[2] and (r[2] < MIN_SIDE or r[3] < MIN_SIDE)]
+        self.roi_text.set(("Marcados: " + " ".join(marked) if marked else "Nenhum compartimento marcado")
+                          + (f" | PEQUENOS DEMAIS (mín. {MIN_SIDE} px): " + " ".join(small) if small else ""))
 
     def save_image(self):
         if self.image_data:
@@ -281,14 +347,15 @@ class Panel:
             for key, var in self.fields.items():
                 var.set(str(s[key]))
             self.enabled.set(s["enabled"])
-            self.roi = list(s["roi"])
+            self.rois = [list(r) for r in s["rois"]]
             self.draw_roi()
             self.loaded_settings = True
         last = event.get("last_result", "idle")
         when = datetime.fromtimestamp(event["last_result_epoch"]).strftime(" %d/%m %H:%M") if event.get("last_result_epoch") else ""
         wifi = f"conectado ({event['rssi']} dBm)" if event["wifi_connected"] else \
             ("desconectado" if event["wifi_configured"] else "não configurado")
-        self.info.set(f"Hora: {event['clock_source']} | Câmera: {event['camera_ready']} | Calibrado: {event['calibrated']} | "
+        ready = " ".join(DAYS[d][:3] for d, x in enumerate(event.get("days", [])) if x.get("calibrated")) or "nenhum"
+        self.info.set(f"Hora: {event['clock_source']} | Câmera: {event['camera_ready']} | Dias calibrados: {ready} | "
                       f"Wi-Fi: {wifi} | Telegram: {'ok' if event['telegram_configured'] else 'não configurado'}"
                       f" (pendentes {event['notify_pending']}) | Agenda: {s['hour']:02}:{s['minute']:02}, "
                       f"janela {s['window_s']} s{'' if s['enabled'] else ' (DESATIVADA)'} | "

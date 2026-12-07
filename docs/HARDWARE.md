@@ -38,11 +38,11 @@ Se nenhum perfil corresponder ao esquema da unidade, ajuste o mapeamento em `mai
 1. Encaixe o flat da OV2640 com a placa desligada, respeitando o lado dos contatos do conector. A câmera acompanha o módulo, mas pode vir desconectada.
 2. Use a USB do computador para gravar e configurar. Em operação, alimente pela mesma USB com uma **fonte 5 V de pelo menos 2 A** e cabo curto: Wi-Fi e câmera juntos geram picos de corrente, e fontes fracas causam reinícios por *brownout*.
 3. Fixe a câmera e a caixa usando um suporte já disponível. Não apoie objetos sobre contatos energizados.
-4. Enquadre um compartimento e parte do seu entorno. Use iluminação ambiente constante. A câmera não ilumina a cena nesta implementação.
+4. Enquadre o porta-comprimidos semanal inteiro (sem tampas) e parte da mesa em volta. Use iluminação ambiente constante. A câmera não ilumina a cena nesta implementação.
 5. Posicione a placa onde o Wi-Fi chegue com boa intensidade (RSSI melhor que −75 dBm no status). A antena é integrada: não a cubra com metal.
 6. Não ligue buzzer, LED, RTC, OLED nem cartão SD. O firmware não aciona saídas auxiliares. Botões BOOT e RESET conservam as funções de gravação/reinício.
 
-O driver captura JPEG 160 × 120, converte em cinza e reduz somente o recorte a 32 × 32. Para a caixa ainda a comprar, prefira geometria que permita observar diretamente o conteúdo de um compartimento; reflexos, tampas opacas, divisórias e comprimidos da mesma cor do fundo reduzem a separação. A adequação precisa ser demonstrada pela calibração e pelos ensaios, sem atribuir precisão antecipadamente.
+O driver captura JPEG 320 × 240 (exige a PSRAM da placa), converte em cinza e reduz cada compartimento a 32 × 32. Com o organizador semanal de 7 compartimentos em linha, coloque-o na horizontal da imagem (ou na diagonal) e a câmera o mais perto possível que ainda mostre os 7; cada compartimento precisa de ao menos 16 × 16 pixels e o ideal é 40 × 60 ou mais. Prefira geometria que permita observar diretamente o conteúdo dos compartimentos; reflexos, tampas opacas, divisórias e comprimidos da mesma cor do fundo reduzem a separação. A adequação precisa ser demonstrada pela calibração e pelos ensaios, sem atribuir precisão antecipadamente.
 
 ## Limites da configuração
 

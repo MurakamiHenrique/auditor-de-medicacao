@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from protocol import LineBuffer, decode_event, encode_command, pgm_image, redact
+from protocol import LineBuffer, decode_event, encode_command, pgm_image, redact, split_organizer
 from evaluate import evaluate
 
 
@@ -37,6 +37,21 @@ class ProtocolTests(unittest.TestCase):
         event["gray_base64"] = "AA=="
         with self.assertRaises(ValueError):
             pgm_image(event)
+
+    def test_split_organizer(self):
+        # Horizontal strip: Sunday on the left, widths add up exactly.
+        parts = split_organizer([10, 50, 300, 80])
+        self.assertEqual(len(parts), 7)
+        self.assertEqual(parts[0][:2], [10, 50])
+        self.assertEqual(sum(p[2] for p in parts), 300)
+        self.assertTrue(all(p[1] == 50 and p[3] == 80 for p in parts))
+        # Vertical strip, Sunday at the bottom.
+        parts = split_organizer([100, 0, 60, 238], reverse=True)
+        self.assertEqual(parts[6][1], 0)
+        self.assertEqual(parts[0][1] + parts[0][3], 238)
+        self.assertTrue(all(p[0] == 100 and p[2] == 60 for p in parts))
+        # Seven [x,y,w,h] still fit one USB command line.
+        self.assertLess(len(encode_command({"cmd": "set", "id": 99, "rois": [[320, 240, 320, 240]] * 7})), 512)
 
     def test_metrics_reject_insufficient_evidence(self):
         events = [{"event": "observation", "ms": 10, "label": "empty", "duration_ms": 2500}]

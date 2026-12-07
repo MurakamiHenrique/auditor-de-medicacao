@@ -21,18 +21,38 @@ int64_t next_window_offset(int64_t now_s, const Settings &s) {
     if(d && DAY_S-d<s.window_s) return d-DAY_S; // Today's window is still open.
     return d;
 }
+bool next_check(int64_t now_s, int weekday, unsigned days, bool resume, const Settings &s, int64_t &offset, int &day) {
+    if(!(days&((1u<<DAYS)-1)) || weekday<0 || weekday>=DAYS) return false;
+    int64_t o=next_window_offset(now_s,s);
+    if(o<0 && !resume) o+=DAY_S;
+    // Day of the window start; a window open since yesterday evening belongs to yesterday.
+    int64_t start=now_s+o, shift=start>=0?start/DAY_S:-1;
+    for(int k=0;k<DAYS;++k) {
+        int d=int(((weekday+shift+k)%DAYS+DAYS)%DAYS);
+        if(days&(1u<<d)) { offset=o+int64_t(k)*DAY_S; day=d; return true; }
+    }
+    return false;
+}
+bool configured(const Roi &r) { return r.w>0 || r.h>0 || r.x || r.y; }
 bool same_roi(const Roi &a, const Roi &b) { return a.x==b.x && a.y==b.y && a.w==b.w && a.h==b.h; }
+namespace {
+// Small compartments are fine: a cell may then be a single pixel.
+bool valid(const Roi &r) {
+    return !configured(r) || (r.x>=0 && r.y>=0 && r.w>=16 && r.h>=16 && r.w<=W && r.h<=H &&
+        r.x<=W-r.w && r.y<=H-r.h && r.w*r.h<=W*H*3/4);
+}
+} // namespace
 bool valid(const Settings &s) {
-    return s.roi.x>=0 && s.roi.y>=0 && s.roi.w>=32 && s.roi.h>=32 &&
-        s.roi.w<=W && s.roi.h<=H && s.roi.x<=W-s.roi.w && s.roi.y<=H-s.roi.h &&
-        s.roi.w*s.roi.h<=W*H*3/4 && s.hour>=0 && s.hour<24 && s.minute>=0 && s.minute<60 &&
+    for(const auto &r:s.rois) if(!valid(r)) return false;
+    return s.hour>=0 && s.hour<24 && s.minute>=0 && s.minute<60 &&
         s.interval_s>=1 && s.interval_s<=3600 && s.confirmations>=2 && s.confirmations<=10 &&
         s.window_s>=s.interval_s*s.confirmations && s.window_s<=43200 &&
         s.late_s>=0 && s.late_s<=43200 && s.window_s+s.late_s<=DAY_S-3600 &&
         std::isfinite(s.change) && s.change>=5 && s.change<=120 && s.min_cells>=1 && s.min_cells<=N/2 &&
         std::isfinite(s.margin) && s.margin>=1 && s.margin<=40 &&
         std::isfinite(s.context_distance) && s.context_distance>=1 && s.context_distance<=80 &&
-        std::isfinite(s.stability) && s.stability>=1 && s.stability<=40 && s.profile>=0 && s.profile<=2;
+        std::isfinite(s.stability) && s.stability>=1 && s.stability<=40 && s.profile>=0 && s.profile<=2 &&
+        s.days>=0 && s.days<(1<<DAYS);
 }
 float distance(const uint8_t *a, const uint8_t *b, size_t n) {
     if (!n) return 255;
@@ -68,17 +88,27 @@ Change compare(const Feature &v, const Feature &ref, float threshold) {
         sum+=uint32_t(n*d); taken+=n;
     }
     c.top=float(sum)/K;
-    // Largest 4-connected group of changed cells (flood fill with an explicit queue).
+    for(int i=0;i<N;++i) c.cells+=diff[i]>threshold;
+    // Strong cells, eroded by a 4-neighbour cross: a dose is solid, an edge displaced by a pixel or
+    // two is a line at most two cells wide and disappears. Cells outside the ROI count as weak.
+    bool strong[N], core[N];
+    for(int i=0;i<N;++i) strong[i]=diff[i]>2*threshold;
+    for(int i=0;i<N;++i) {
+        int x=i%SIDE, y=i/SIDE;
+        core[i]=strong[i] && x>0 && x<SIDE-1 && y>0 && y<SIDE-1 &&
+            strong[i-1] && strong[i+1] && strong[i-SIDE] && strong[i+SIDE];
+    }
+    // Largest 4-connected group of core cells (flood fill with an explicit queue).
     bool seen[N]{}; uint16_t queue[N];
     for(int start=0;start<N;++start) {
-        if(seen[start] || diff[start]<=threshold) continue;
+        if(seen[start] || !core[start]) continue;
         int head=0, tail=0; queue[tail++]=uint16_t(start); seen[start]=true;
         while(head<tail) {
             int i=queue[head++], x=i%SIDE, y=i/SIDE;
             int next[4]={x>0?i-1:-1, x<SIDE-1?i+1:-1, y>0?i-SIDE:-1, y<SIDE-1?i+SIDE:-1};
-            for(int j:next) if(j>=0 && !seen[j] && diff[j]>threshold) { seen[j]=true; queue[tail++]=uint16_t(j); }
+            for(int j:next) if(j>=0 && !seen[j] && core[j]) { seen[j]=true; queue[tail++]=uint16_t(j); }
         }
-        c.cells+=tail; c.blob=std::max(c.blob,tail);
+        c.blob=std::max(c.blob,tail);
     }
     return c;
 }
@@ -94,27 +124,28 @@ float context_distance(const Sample &a, const Sample &b) {
     if(a.context_count<32 || a.context_count>GUARD || a.context_count!=b.context_count) return 255;
     return distance(a.context.data(),b.context.data(),a.context_count);
 }
-bool extract(const uint8_t *gray, size_t len, const Roi &r, Sample &out) {
-    Settings s; s.roi=r;
-    if(!gray || len!=W*H || !valid(s)) return false;
+bool extract(const uint8_t *gray, size_t len, const Settings &s, int day, Sample &out) {
+    if(!gray || len!=W*H || day<0 || day>=DAYS || !valid(s) || !configured(s.rois[day])) return false;
+    const Roi &r=s.rois[day];
     unsigned dark=0, bright=0;
     for(int j=0;j<SIDE;++j) for(int i=0;i<SIDE;++i) {
-        int x0=r.x+i*r.w/SIDE, x1=r.x+(i+1)*r.w/SIDE;
-        int y0=r.y+j*r.h/SIDE, y1=r.y+(j+1)*r.h/SIDE;
+        int x0=r.x+i*r.w/SIDE, x1=std::max(x0+1,r.x+(i+1)*r.w/SIDE);
+        int y0=r.y+j*r.h/SIDE, y1=std::max(y0+1,r.y+(j+1)*r.h/SIDE);
         unsigned sum=0, count=0;
         for(int y=y0;y<y1;++y) for(int x=x0;x<x1;++x) { sum+=gray[y*W+x]; ++count; }
         auto v=uint8_t(sum/count); out.roi[j*SIDE+i]=v;
         dark+=v<8; bright+=v>247;
     }
-    // Pack only points outside ROI: a large crop must not dilute scene changes.
+    // Pack only points outside every compartment: a large crop must not dilute scene changes.
     int k=0;
     out.context.fill(0);
-    for(int y=5;y<H;y+=10) for(int x=5;x<W;x+=10) {
-        bool in=x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h;
+    for(int y=10;y<H;y+=20) for(int x=10;x<W;x+=20) {
+        bool in=false;
+        for(const auto &c:s.rois) in=in || (configured(c) && x>=c.x-4 && x<c.x+c.w+4 && y>=c.y-4 && y<c.y+c.h+4);
         if(in) continue;
-        // 5x5 mean: single pixels carry JPEG block noise of several grey levels.
+        // 9x9 mean: single pixels carry JPEG block noise of several grey levels.
         unsigned sum=0, count=0;
-        for(int yy=y-2;yy<=y+2;++yy) for(int xx=x-2;xx<=x+2;++xx)
+        for(int yy=y-4;yy<=y+4;++yy) for(int xx=x-4;xx<=x+4;++xx)
             if(yy>=0 && yy<H && xx>=0 && xx<W) { sum+=gray[yy*W+xx]; ++count; }
         out.context[k++]=uint8_t(sum/count);
     }
@@ -134,7 +165,7 @@ Result classify(const Sample &v, const Calibration &c, const Settings &s) {
     // Scene moved or light changed: the reference no longer describes an empty compartment.
     if(r.context>s.context_distance || std::abs(r.change.offset)>s.context_distance) return r;
     if(r.change.blob>=s.min_cells) r.label=Observation::Present;
-    else if(r.change.blob<=s.min_cells/2 && r.change.cells<s.min_cells) r.label=Observation::Empty;
+    else if(r.change.blob<=s.min_cells/2) r.label=Observation::Empty;
     return r;
 }
 bool Cycle::arm(int64_t now, int64_t start, int64_t end, const Settings &s) {

@@ -4,8 +4,8 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=24576
 CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
-# Use PSRAM when the module has it, but boot normally without it:
-# camera buffers stay in DRAM (QQVGA JPEG + a single buffer).
+# PSRAM holds the QVGA frame buffer, the decoded image and the photo copy. Without it the
+# board still boots (USB, Wi-Fi, Telegram), but the camera reports "sem memoria".
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 CONFIG_COMPILER_CXX_EXCEPTIONS=n
@@ -28,6 +28,7 @@ CONFIG_CAMERA_CORE1=y
 # mbedTLS uses plain malloc: large TLS buffers go to PSRAM when present, internal RAM otherwise.
 # Internal-only allocation failed on the RoboCore board (mbedtls_ssl_setup -0x7F00).
 CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
-# The automatic JPEG buffer (w*h/5 = 3840 B at QQVGA) overflows on detailed scenes (FB-OVF/NO-EOI).
+# The automatic JPEG buffer (w*h/5) overflows on detailed scenes (FB-OVF/NO-EOI). 32 KB in PSRAM
+# holds a QVGA (320x240) JPEG at quality 6.
 CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE_CUSTOM=y
-CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE=16384
+CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE=32768

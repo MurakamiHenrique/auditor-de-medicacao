@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auditor de Medicação</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Design tokens (ui-ux-pro-max: Minimalism & Swiss, medical blue + alert red, Figtree / Noto Sans).
+   Primary darkened from #0284C7 to #0369A1 so white text keeps 4.5:1 contrast. */
+:root {
+  --bg: #F0F9FF; --card: #FFFFFF; --fg: #0F172A; --muted: #475569; --subtle: #64748B;
+  --border: #D6E6F0; --soft: #E8F4FB;
+  --primary: #0369A1; --primary-hover: #075985; --on-primary: #FFFFFF; --primary-soft: #E0F2FE;
+  --secondary: #0891B2;
+  --ok: #15803D; --ok-soft: #DCFCE7; --warn: #B45309; --warn-soft: #FEF3C7;
+  --danger: #DC2626; --danger-soft: #FEE2E2; --idle-soft: #F1F5F9;
+  --ring: #0284C7; --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 4px 16px rgba(15, 23, 42, .05);
+  --radius: 16px; --radius-sm: 10px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0B1220; --card: #111A2E; --fg: #E2E8F0; --muted: #A5B4C8; --subtle: #8394AB;
+    --border: #22314D; --soft: #16223A;
+    --primary: #38BDF8; --primary-hover: #7DD3FC; --on-primary: #06263A; --primary-soft: #0C2D44;
+    --ok: #4ADE80; --ok-soft: #10301F; --warn: #FBBF24; --warn-soft: #33270C;
+    --danger: #F87171; --danger-soft: #3A1717; --idle-soft: #1A2438;
+    --ring: #7DD3FC; --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 16px/1.5 "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1, h2, h3, .display { font-family: Figtree, "Noto Sans", system-ui, sans-serif; letter-spacing: -.01em; }
+h1 { font-size: 20px; margin: 0; font-weight: 700; }
+h2 { font-size: 18px; margin: 0; font-weight: 600; }
+p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; border-radius: 8px; }
+.icon { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon.lg { width: 28px; height: 28px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Layout */
+.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.top-inner, main, footer { max-width: 1120px; margin: 0 auto; padding: 0 var(--space-4); }
+.top-inner { display: flex; align-items: center; gap: var(--space-3); min-height: 68px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: var(--space-3); margin-right: auto; }
+.brand-mark { width: 40px; height: 40px; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; }
+.brand small { display: block; color: var(--muted); font-size: 13px; }
+main { padding-top: var(--space-5); padding-bottom: var(--space-6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: var(--space-5); align-items: start; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .seg button { padding: 0 4px; font-size: 14px; } .card { padding: var(--space-4); } .card-head { flex-wrap: wrap; } .card-head .spacer { margin-left: 0; width: 100%; } }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: var(--space-5); }
+.card-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.card-head .icon-badge { width: 36px; height: 36px; border-radius: 10px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; }
+.card-head > div:not(.icon-badge) { flex: 1; min-width: 0; }
+.card-head .icon-badge { flex: none; }
+.card-head p { color: var(--muted); font-size: 14px; }
+.card-head .spacer { margin-left: auto; }
+
+/* Buttons and controls */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; cursor: pointer; font-weight: 600; transition: background-color .2s, border-color .2s, transform .1s; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--primary); color: var(--on-primary); }
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+.btn.ghost { background: var(--card); border-color: var(--border); }
+.btn.ghost:hover:not(:disabled) { background: var(--soft); }
+.btn.block { width: 100%; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; background: var(--idle-soft); color: var(--muted); white-space: nowrap; }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.danger { background: var(--danger-soft); color: var(--danger); }
+.chip.info { background: var(--primary-soft); color: var(--primary); }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+.field { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
+.help { color: var(--muted); font-size: 14px; font-weight: 400; }
+input[type=text], input[type=password], select { min-height: 44px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 12px; background: var(--card); width: 100%; }
+input[type=text]:focus, input[type=password]:focus, select:focus { border-color: var(--ring); }
+.time-input { font-family: Figtree, sans-serif; font-size: 44px; font-weight: 700; letter-spacing: .02em; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 16px; background: var(--soft); width: 100%; max-width: 340px; color: var(--fg); }
+.time-input:focus { border-color: var(--ring); }
+
+/* Weekday chips */
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: 460px; }
+.day { min-width: 0; min-height: 56px; padding: 6px 10px; border-radius: 14px; border: 1.5px solid var(--border); background: var(--card); cursor: pointer; display: grid; place-items: center; line-height: 1.1; transition: background-color .2s, border-color .2s, color .2s; }
+.day b { font-family: Figtree, sans-serif; font-size: 18px; }
+.day span { font-size: 12px; color: var(--muted); }
+.day[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.day[aria-pressed=true] span { color: inherit; opacity: .85; }
+.day:hover { border-color: var(--primary); }
+.quick { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.link-btn { background: none; border: 0; color: var(--primary); font-weight: 600; cursor: pointer; padding: 6px 4px; font-size: 14px; min-height: 32px; }
+
+/* Segmented controls */
+.seg { display: flex; flex-wrap: nowrap; gap: 4px; padding: 4px; background: var(--soft); border-radius: 12px; border: 1px solid var(--border); }
+.seg button { flex: 1 1 0; min-width: 0; white-space: nowrap; min-height: 40px; border: 0; background: transparent; border-radius: 9px; cursor: pointer; font-weight: 600; color: var(--muted); padding: 0 12px; transition: background-color .2s, color .2s; }
+.seg button[aria-checked=true] { background: var(--card); color: var(--fg); box-shadow: var(--shadow); }
+
+.switch { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.switch input { appearance: none; width: 52px; height: 30px; border-radius: 999px; background: var(--border); position: relative; cursor: pointer; transition: background-color .2s; flex: none; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.switch input:checked { background: var(--ok); }
+.switch input:checked::after { transform: translateX(22px); }
+
+.form { display: grid; gap: var(--space-5); }
+.actions { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.saved { color: var(--ok); font-weight: 600; display: none; align-items: center; gap: 6px; }
+.saved.show { display: inline-flex; }
+
+/* Hero status */
+.hero { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-5); align-items: center; }
+.hero-icon { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+.hero-icon .icon { width: 32px; height: 32px; }
+.hero.ok .hero-icon { background: var(--ok-soft); color: var(--ok); }
+.hero.warn .hero-icon { background: var(--warn-soft); color: var(--warn); }
+.hero.danger .hero-icon { background: var(--danger-soft); color: var(--danger); }
+.hero.idle .hero-icon { background: var(--idle-soft); color: var(--muted); }
+.hero .eyebrow { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.hero .title { font-family: Figtree, sans-serif; font-size: 28px; font-weight: 700; line-height: 1.2; }
+.hero .sub { color: var(--muted); margin-top: 2px; }
+.hero .countdown { text-align: right; }
+.hero .countdown b { display: block; font-family: Figtree, sans-serif; font-size: 32px; font-variant-numeric: tabular-nums; }
+.hero .countdown span { color: var(--muted); font-size: 14px; }
+@media (max-width: 640px) { .hero { grid-template-columns: auto 1fr; } .hero .countdown { grid-column: 1 / -1; text-align: left; } }
+.progress { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; margin-top: var(--space-3); display: none; }
+.progress i { display: block; height: 100%; background: var(--primary); width: 0; transition: width .5s linear; }
+
+/* Organizer */
+.organizer { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-2); }
+@media (max-width: 520px) { .organizer { grid-template-columns: repeat(4, 1fr); } }
+.slot { border: 1.5px solid var(--border); border-radius: 14px; padding: var(--space-3) var(--space-2); text-align: center; display: grid; gap: 4px; justify-items: center; background: var(--card); min-height: 132px; align-content: start; }
+.slot .letter { font-family: Figtree, sans-serif; font-weight: 700; font-size: 22px; }
+.slot .name { font-size: 12px; color: var(--muted); }
+.slot .well { width: 100%; height: 44px; border-radius: 10px; background: var(--soft); display: grid; place-items: center; color: var(--subtle); margin-top: 4px; }
+.slot .state { font-size: 12px; font-weight: 600; color: var(--muted); }
+.slot.present .well { background: var(--ok-soft); color: var(--ok); }
+.slot.present .state { color: var(--ok); }
+.slot.empty .well { background: var(--idle-soft); }
+.slot.unknown .well { background: var(--warn-soft); color: var(--warn); }
+.slot.unknown .state { color: var(--warn); }
+.slot.off { opacity: .55; border-style: dashed; }
+.slot.today { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.slot.today .letter { color: var(--primary); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-4); color: var(--muted); font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 4px; display: inline-block; }
+
+/* Rows, activity */
+.row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--border); }
+.row:first-of-type { border-top: 0; }
+.row .grow { flex: 1; min-width: 0; }
+.row .label { font-weight: 600; }
+.row .value { color: var(--muted); font-size: 14px; }
+details { border-top: 1px solid var(--border); }
+summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--space-2); min-height: 48px; font-weight: 600; }
+summary::-webkit-details-marker { display: none; }
+summary .icon { transition: transform .2s; margin-left: auto; }
+details[open] summary .icon { transform: rotate(180deg); }
+.details-body { display: grid; gap: var(--space-3); padding-bottom: var(--space-4); }
+.feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 360px; overflow: auto; }
+.feed li { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-3); align-items: start; padding: 10px 4px; border-bottom: 1px solid var(--border); }
+.feed li:last-child { border-bottom: 0; }
+.feed .ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--soft); color: var(--muted); }
+.feed .ic .icon { width: 18px; height: 18px; }
+.feed .ok .ic { background: var(--ok-soft); color: var(--ok); }
+.feed .warn .ic { background: var(--warn-soft); color: var(--warn); }
+.feed .danger .ic { background: var(--danger-soft); color: var(--danger); }
+.feed .info .ic { background: var(--primary-soft); color: var(--primary); }
+.feed time { color: var(--subtle); font-size: 13px; font-variant-numeric: tabular-nums; }
+.feed .msg { font-size: 15px; }
+.empty-state { color: var(--muted); font-size: 14px; padding: var(--space-4) 0; text-align: center; }
+
+.banner { border-radius: var(--radius); padding: var(--space-4) var(--space-5); display: none; gap: var(--space-3); align-items: center; border: 1px solid; }
+.banner.show { display: flex; }
+.banner.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--fg); }
+.banner.info { background: var(--primary-soft); border-color: color-mix(in srgb, var(--primary) 25%, transparent); }
+.banner .icon { color: var(--warn); }
+.banner.info .icon { color: var(--primary); }
+
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: var(--fg); color: var(--bg); padding: 12px 18px; border-radius: 12px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100% - 32px); z-index: 10; display: flex; gap: 8px; align-items: center; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.error { background: var(--danger); color: #fff; }
+
+/* Tabs */
+.tabs { display: flex; gap: 4px; padding: 4px; background: var(--soft); border: 1px solid var(--border); border-radius: 12px; }
+.tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 0; background: transparent; border-radius: 9px; font-weight: 600; color: var(--muted); cursor: pointer; transition: background-color .2s, color .2s; }
+.tabs button[aria-selected=true] { background: var(--card); color: var(--fg); box-shadow: var(--shadow); }
+.tabs .icon { width: 18px; height: 18px; }
+.tabpanel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.tabpanel[hidden] { display: none; }
+@media (max-width: 640px) { .tabs { order: 5; width: 100%; } .tabs button { flex: 1; justify-content: center; } }
+
+/* Technical tab */
+.shot { position: relative; border-radius: 12px; overflow: hidden; background: #1E293B; aspect-ratio: 4 / 3; }
+.shot canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.shot-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #CBD5E1; font-size: 15px; pointer-events: none; text-align: center; padding: var(--space-4); }
+.shot-empty[hidden] { display: none; }
+.tech-controls { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
+.check { display: flex; gap: 10px; align-items: center; font-size: 15px; cursor: pointer; min-height: 44px; }
+.check input { width: 20px; height: 20px; accent-color: var(--primary); flex: none; }
+.btn-col { display: grid; gap: var(--space-2); }
+.btn.danger-text { color: var(--danger); }
+.log { font: 12.5px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--soft); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; height: 340px; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-word; }
+.log .err { color: var(--danger); } .log .ok { color: var(--ok); } .log .out { color: var(--primary); } .log .dim { color: var(--subtle); }
+table.cal { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: var(--space-4); }
+.cal th, .cal td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+.cal th { color: var(--muted); font-weight: 600; font-size: 13px; }
+.cal .num { font-variant-numeric: tabular-nums; }
+.cal tr:last-child td { border-bottom: 0; }
+.tag { font-weight: 600; } .tag.present { color: var(--ok); } .tag.unknown { color: var(--warn); } .tag.empty { color: var(--muted); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 14px; margin: 0 0 var(--space-4); }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.inline { display: flex; gap: var(--space-2); align-items: end; }
+.inline .field { flex: 1; min-width: 0; }
+
+footer { color: var(--subtle); font-size: 13px; padding-bottom: var(--space-6); text-align: center; }
+.pulse { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Lucide icons (ISC license), 24x24, stroke 2 -->
+  <symbol id="i-pill" viewBox="0 0 24 24"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M2 2l20 20M8.5 16.43a5 5 0 0 1 7 0M2 8.82a15 15 0 0 1 4.17-2.65M10.66 5c4.01-.36 8.14.9 11.34 3.76M16.85 11.25a10 10 0 0 1 2.22 1.68M5 13a10 10 0 0 1 5.24-2.76M12 20h.01"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9V3z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><svg class="icon"><use href="#i-pill"/></svg></div>
+      <div><h1>Auditor de Medicação</h1><small id="brand-sub">Painel do cuidador</small></div>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Painéis">
+      <button role="tab" id="tab-btn-care" aria-controls="tab-care" aria-selected="true"><svg class="icon"><use href="#i-user"/></svg>Cuidador</button>
+      <button role="tab" id="tab-btn-tech" aria-controls="tab-tech" aria-selected="false"><svg class="icon"><use href="#i-wrench"/></svg>Técnico</button>
+    </div>
+    <span id="conn-chip" class="chip"><span class="dot"></span><span id="conn-text">Desconectado</span></span>
+    <button id="connect" class="btn primary"><svg class="icon"><use href="#i-plug"/></svg><span>Conectar aparelho</span></button>
+  </div>
+</header>
+
+<main>
+  <div id="banner-browser" class="banner warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg>
+    <p>Este navegador não acessa a USB. Abra esta página no <b>Google Chrome</b> ou no <b>Microsoft Edge</b>.</p></div>
+  <div id="banner-preview" class="banner info"><svg class="icon"><use href="#i-info"/></svg>
+    <p><b>Pré-visualização</b> com dados de exemplo: nada é enviado a um aparelho.</p></div>
+  <div id="banner-firmware" class="banner warn" role="alert"><svg class="icon"><use href="#i-alert"/></svg>
+    <p>O aparelho tem um firmware antigo, sem escolha de dias: grave a versão atual para usar os dias da semana.</p></div>
+
+  <div id="tab-care" class="tabpanel" role="tabpanel" aria-labelledby="tab-btn-care">
+  <section class="card" aria-live="polite">
+    <div id="hero" class="hero idle">
+      <div class="hero-icon"><svg class="icon"><use id="hero-icon" href="#i-plug"/></svg></div>
+      <div>
+        <div class="eyebrow" id="hero-eyebrow">Aparelho</div>
+        <div class="title" id="hero-title">Conecte o aparelho pela USB</div>
+        <div class="sub" id="hero-sub">Clique em “Conectar aparelho” e escolha a porta da placa.</div>
+      </div>
+      <div class="countdown" id="countdown" hidden><b id="countdown-value">--</b><span id="countdown-label">até a verificação</span></div>
+    </div>
+    <div class="progress" id="progress"><i id="progress-bar"></i></div>
+  </section>
+
+  <div class="grid">
+    <div class="stack">
+      <section class="card" aria-labelledby="h-schedule">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-clock"/></svg></div>
+          <div><h2 id="h-schedule">Horário da dose</h2><p>Uma verificação por dia, no compartimento do dia.</p></div>
+        </div>
+        <form class="form" id="schedule-form">
+          <label class="field">Horário
+            <input class="time-input" type="time" id="time" value="08:00" required>
+          </label>
+          <div class="field" role="group" aria-labelledby="days-label">
+            <span id="days-label">Dias da semana</span>
+            <div class="days" id="days"></div>
+            <div class="quick">
+              <button type="button" class="link-btn" data-preset="127">Todos os dias</button>
+              <button type="button" class="link-btn" data-preset="62">Segunda a sexta</button>
+              <button type="button" class="link-btn" data-preset="65">Fim de semana</button>
+            </div>
+          </div>
+          <div class="field">
+            <span id="window-label">Tempo para tomar a dose</span>
+            <span class="help">Depois desse prazo, chega o alerta de dose não tomada.</span>
+            <div class="seg" role="radiogroup" aria-labelledby="window-label" id="window"></div>
+          </div>
+          <div class="field">
+            <span id="late-label">Se a dose for esquecida, continuar observando por</span>
+            <span class="help">Avisa quando ela for tomada com atraso.</span>
+            <div class="seg" role="radiogroup" aria-labelledby="late-label" id="late"></div>
+          </div>
+          <label class="switch"><span><b>Lembretes ativos</b><br><span class="help">Desligue para pausar as verificações.</span></span>
+            <input type="checkbox" id="enabled" checked></label>
+          <div class="actions">
+            <button class="btn primary" type="submit" id="save"><svg class="icon"><use href="#i-save"/></svg>Salvar horário</button>
+            <span class="saved" id="saved"><svg class="icon"><use href="#i-check"/></svg>Salvo no aparelho</span>
+          </div>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="h-organizer">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-pill"/></svg></div>
+          <div><h2 id="h-organizer">Porta-comprimidos da semana</h2><p>Situação de cada compartimento.</p></div>
+          <button class="btn ghost spacer" id="check"><svg class="icon"><use href="#i-camera"/></svg>Conferir agora</button>
+        </div>
+        <div class="organizer" id="organizer"></div>
+        <div class="legend">
+          <span><i style="background:var(--ok-soft);border:1px solid var(--ok)"></i>Com dose</span>
+          <span><i style="background:var(--idle-soft);border:1px solid var(--border)"></i>Vazio</span>
+          <span><i style="background:var(--warn-soft);border:1px solid var(--warn)"></i>Inconclusivo</span>
+          <span><i style="border:1.5px dashed var(--border)"></i>Sem lembrete</span>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="card" aria-labelledby="h-alerts">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-bell"/></svg></div>
+          <div><h2 id="h-alerts">Avisos no celular</h2><p>As mensagens chegam pelo Telegram.</p></div>
+        </div>
+        <div class="row"><svg class="icon"><use id="wifi-icon" href="#i-wifi-off"/></svg>
+          <div class="grow"><div class="label">Internet (Wi-Fi)</div><div class="value" id="wifi-text">—</div></div>
+          <span class="chip" id="wifi-chip">—</span></div>
+        <div class="row"><svg class="icon"><use href="#i-message"/></svg>
+          <div class="grow"><div class="label">Telegram</div><div class="value" id="tg-text">—</div></div>
+          <span class="chip" id="tg-chip">—</span></div>
+        <div class="row"><svg class="icon"><use href="#i-clock"/></svg>
+          <div class="grow"><div class="label">Relógio</div><div class="value" id="clock-text">—</div></div></div>
+        <button class="btn ghost block" id="test-notify" style="margin:var(--space-3) 0"><svg class="icon"><use href="#i-send"/></svg>Enviar mensagem de teste</button>
+        <details>
+          <summary>Trocar rede Wi-Fi<svg class="icon"><use href="#i-chevron"/></svg></summary>
+          <form class="details-body" id="wifi-form">
+            <label class="field">Nome da rede<input type="text" id="ssid" autocomplete="off" required maxlength="32"></label>
+            <label class="field">Senha<input type="password" id="password" autocomplete="off" maxlength="63"></label>
+            <button class="btn primary" type="submit">Salvar Wi-Fi</button>
+          </form>
+        </details>
+        <details>
+          <summary>Trocar conta do Telegram<svg class="icon"><use href="#i-chevron"/></svg></summary>
+          <form class="details-body" id="tg-form">
+            <label class="field">Token do bot<span class="help">Fornecido pelo @BotFather.</span><input type="password" id="token" autocomplete="off" required></label>
+            <label class="field">chat_id do cuidador<input type="text" id="chat" autocomplete="off" required inputmode="numeric"></label>
+            <button class="btn primary" type="submit">Salvar Telegram</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="h-test">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-play"/></svg></div>
+          <div><h2 id="h-test">Testar agora</h2><p>Simula o horário da dose daqui a 10 segundos.</p></div>
+        </div>
+        <div class="form" style="gap:var(--space-3)">
+          <label class="field">Compartimento<select id="test-day"></select></label>
+          <button class="btn primary" id="test"><svg class="icon"><use href="#i-play"/></svg>Simular horário da dose</button>
+          <p class="help">Usa o prazo salvo acima. As mensagens chegam marcadas como teste e a agenda volta sozinha depois.</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h-feed">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-activity"/></svg></div>
+          <div><h2 id="h-feed">Atividade</h2><p>O que o aparelho fez enquanto conectado.</p></div>
+        </div>
+        <ul class="feed" id="feed" aria-live="polite"></ul>
+        <p class="empty-state" id="feed-empty">Sem atividade ainda.</p>
+      </section>
+    </div>
+  </div>
+  </div>
+
+  <div id="tab-tech" class="tabpanel" role="tabpanel" aria-labelledby="tab-btn-tech" hidden>
+  <div class="grid">
+    <div class="stack">
+      <section class="card" aria-labelledby="h-shot">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-scan"/></svg></div>
+          <div><h2 id="h-shot">Imagem e compartimentos</h2><p>Capture a imagem e arraste sobre ela para marcar.</p></div>
+          <button class="btn primary spacer" id="snapshot"><svg class="icon"><use href="#i-camera"/></svg>Capturar imagem</button>
+        </div>
+        <div class="shot"><canvas id="shot" width="640" height="480" aria-label="Imagem da câmera com os compartimentos marcados"></canvas>
+          <p class="shot-empty" id="shot-empty">Clique em “Capturar imagem” para ver a câmera.</p></div>
+        <div class="tech-controls">
+          <label class="field">Arrastar na imagem marca
+            <select id="target"></select></label>
+          <label class="check"><input type="checkbox" id="reverse">Domingo embaixo/à direita na imagem</label>
+          <p class="help" id="roi-text">Nenhum compartimento marcado.</p>
+          <div class="actions">
+            <button class="btn primary" id="save-rois"><svg class="icon"><use href="#i-save"/></svg>Salvar compartimentos</button>
+            <button class="btn ghost" id="clear-roi">Desmarcar</button>
+          </div>
+          <p class="help">Salvar compartimentos apaga as calibrações: calibre o vazio logo depois.</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h-log">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-terminal"/></svg></div>
+          <div><h2 id="h-log">Registro da USB</h2><p id="log-where">Comandos e eventos da placa.</p></div>
+          <button class="btn ghost spacer" id="log-clear">Limpar</button>
+        </div>
+        <pre class="log" id="log" aria-live="off"></pre>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="card" aria-labelledby="h-cal">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-sliders"/></svg></div>
+          <div><h2 id="h-cal">Calibração</h2><p>Organizador vazio, no lugar definitivo e com a luz da apresentação.</p></div>
+        </div>
+        <div class="btn-col">
+          <button class="btn primary block" id="cal-empty">1. Calibrar VAZIO (organizador todo vazio)</button>
+          <button class="btn ghost block" id="cal-present">2. Conferir comprimidos (não salva)</button>
+          <button class="btn ghost block" id="sample-all"><svg class="icon"><use href="#i-send"/></svg>Testar leitura de todos (envia ao Telegram)</button>
+          <button class="btn ghost block danger-text" id="cal-clear">Limpar calibração</button>
+        </div>
+        <table class="cal">
+          <thead><tr><th>Dia</th><th>Calibrado</th><th class="num">Ruído</th><th>Última leitura</th></tr></thead>
+          <tbody id="cal-body"></tbody>
+        </table>
+      </section>
+
+      <section class="card" aria-labelledby="h-adv">
+        <div class="card-head">
+          <div class="icon-badge"><svg class="icon"><use href="#i-wrench"/></svg></div>
+          <div><h2 id="h-adv">Aparelho</h2><p>Diagnóstico e ajustes de bancada.</p></div>
+          <button class="btn ghost spacer" id="refresh"><svg class="icon"><use href="#i-refresh"/></svg>Estado</button>
+        </div>
+        <dl class="kv" id="kv"></dl>
+        <div class="btn-col">
+          <div class="inline">
+            <label class="field">Pinagem da câmera
+              <select id="profile">
+                <option value="0">0 — desativada</option>
+                <option value="1">1 — AI Thinker / ESP32-CAM</option>
+                <option value="2">2 — WROVER KIT (placa RoboCore)</option>
+              </select></label>
+            <button class="btn ghost" id="apply-profile">Aplicar</button>
+          </div>
+          <button class="btn ghost block" id="cancel">Cancelar verificação em andamento</button>
+          <button class="btn ghost block" id="set-time"><svg class="icon"><use href="#i-clock"/></svg>Ajustar hora pelo computador (sem Wi-Fi)</button>
+        </div>
+      </section>
+    </div>
+  </div>
+  </div>
+</main>
+<footer>A câmera observa se a dose saiu do compartimento; isso não comprova que ela foi ingerida.</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+const DAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const LETTERS = ["D", "S", "T", "Q", "Q", "S", "S"];
+const LONG = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+const WINDOWS = [[60, "1 min"], [900, "15 min"], [1800, "30 min"], [3600, "1 h"], [7200, "2 h"]];
+const LATES = [[0, "Não"], [60, "1 min"], [1800, "30 min"], [3600, "1 h"], [7200, "2 h"]];
+const TZ = "America/Sao_Paulo"; // the firmware runs on UTC-3, as Brazil without daylight saving
+const STATES = {
+  idle: ["idle", "i-minus", "Agenda parada", "Escolha horário e dias e ative os lembretes."],
+  armed: ["info", "i-calendar", "Agendado", ""],
+  monitoring: ["info", "i-camera", "Verificando agora", ""],
+  removed: ["ok", "i-check", "Dose tomada", ""],
+  late_removed: ["ok", "i-check", "Dose tomada com atraso", ""],
+  not_loaded: ["warn", "i-inbox", "Compartimento vazio no horário", "A dose não foi reposta ou foi tirada antes da hora."],
+  alert: ["danger", "i-bell", "Dose não tomada", "O cuidador já foi avisado pelo Telegram."],
+  fault: ["warn", "i-alert", "Não foi possível verificar", "Mão na frente, pouca luz ou caixa fora do lugar."],
+};
+const $ = id => document.getElementById(id);
+const fmt = (epoch, opts) => new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, ...opts }).format(new Date(epoch * 1000));
+
+// ---------- State ----------
+let port = null, writer = null, reader = null, seq = 0;
+const pending = new Map();
+let status = null, statusAt = 0, dirty = false, hasDaysField = true;
+let form = { time: "08:00", days: 127, window: 1800, late: 1800, enabled: true };
+const readings = new Array(7).fill(null); // last observation label per compartment
+let collecting = null; // observations gathered for the running "check"
+
+// ---------- Rendering ----------
+function icon(name, cls = "icon") { return `<svg class="${cls}" aria-hidden="true"><use href="#${name}"/></svg>`; }
+
+function renderDays() {
+  $("days").innerHTML = DAYS.map((d, i) =>
+    `<button type="button" class="day" data-day="${i}" aria-pressed="${!!(form.days & (1 << i))}" aria-label="${d}">
+       <b>${LETTERS[i]}</b><span>${d.slice(0, 3)}</span></button>`).join("");
+}
+function renderSeg(id, options, value, key) {
+  const list = options.some(o => o[0] === value) ? options : [...options, [value, value % 60 ? `${value} s` : `${value / 60} min`]];
+  $(id).innerHTML = list.map(([v, label]) =>
+    `<button type="button" role="radio" aria-checked="${v === value}" data-key="${key}" data-value="${v}">${label}</button>`).join("");
+}
+function renderForm() {
+  $("time").value = form.time;
+  $("enabled").checked = form.enabled;
+  renderDays();
+  renderSeg("window", WINDOWS, form.window, "window");
+  renderSeg("late", LATES, form.late, "late");
+}
+function today() { return new Date(new Date().toLocaleString("en-US", { timeZone: TZ })).getDay(); }
+
+function renderOrganizer() {
+  const t = today();
+  $("organizer").innerHTML = DAYS.map((d, i) => {
+    const info = status?.days?.[i] || {};
+    const wanted = !!(form.days & (1 << i));
+    let cls = "", state = "—", ic = "i-minus";
+    if (status && !info.calibrated) { state = info.configured ? "Não calibrado" : "Sem compartimento"; }
+    else if (readings[i] === "present") { cls = "present"; state = "Com dose"; ic = "i-pill"; }
+    else if (readings[i] === "empty") { cls = "empty"; state = "Vazio"; ic = "i-inbox"; }
+    else if (readings[i] === "unknown") { cls = "unknown"; state = "Inconclusivo"; ic = "i-help"; }
+    else if (status) { state = "Pronto"; ic = "i-check"; }
+    if (!wanted) cls += " off";
+    if (i === t) cls += " today";
+    return `<div class="slot ${cls}" aria-label="${d}: ${state}${wanted ? "" : ", sem lembrete"}${i === t ? ", hoje" : ""}">
+      <span class="letter">${LETTERS[i]}</span><span class="name">${i === t ? "Hoje" : d}</span>
+      <span class="well">${icon(ic)}</span><span class="state">${wanted ? state : "Sem lembrete"}</span></div>`;
+  }).join("");
+  $("test-day").innerHTML = DAYS.map((d, i) =>
+    `<option value="${i}" ${i === t ? "selected" : ""}>${d}${i === t ? " (hoje)" : ""}${status && !status.days?.[i]?.calibrated ? " — não calibrado" : ""}</option>`).join("");
+}
+
+function setChip(el, kind, text) { el.className = "chip " + kind; el.innerHTML = `<span class="dot"></span>${text}`; }
+
+function duration(s) {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : m ? `${m} min ${String(sec).padStart(2, "0")} s` : `${sec} s`;
+}
+
+function renderHero() {
+  const hero = $("hero"), cd = $("countdown"), prog = $("progress");
+  if (!status) return;
+  const st = status.state;
+  let [kind, ic, title, sub] = STATES[st] || STATES.idle;
+  const day = status.day >= 0 ? LONG[status.day] : null;
+  let eyebrow = "Agora";
+  cd.hidden = true; prog.style.display = "none";
+  const elapsed = (Date.now() - statusAt) / 1000;
+  if (st === "armed" && status.next_epoch) {
+    eyebrow = "Próxima verificação";
+    title = `${fmt(status.next_epoch, { weekday: "long" })}, ${fmt(status.next_epoch, { hour: "2-digit", minute: "2-digit" })}`;
+    title = title[0].toUpperCase() + title.slice(1);
+    sub = `Compartimento de ${day || "—"} · ${fmt(status.next_epoch, { day: "2-digit", month: "2-digit" })}${status.demo ? " · teste" : ""}`;
+    cd.hidden = false; $("countdown-label").textContent = "até a verificação";
+    $("countdown-value").textContent = duration(status.next_epoch - Date.now() / 1000);
+  } else if (st === "monitoring" || (st === "alert" && status.late_deadline_ms > status.ms)) {
+    const end = st === "monitoring" ? status.deadline_ms : status.late_deadline_ms;
+    const left = (end - status.ms) / 1000 - elapsed, total = (end - status.start_ms) / 1000;
+    eyebrow = st === "monitoring" ? "Verificando" : "Alerta enviado";
+    sub = st === "monitoring" ? `Compartimento de ${day || "—"}: a dose deve sair do compartimento no prazo.` :
+      `Compartimento de ${day || "—"}: continuo observando e aviso se a dose for tomada.`;
+    cd.hidden = false; $("countdown-label").textContent = "restantes";
+    $("countdown-value").textContent = duration(left);
+    prog.style.display = "block"; $("progress-bar").style.width = `${Math.min(100, Math.max(0, 100 - left / total * 100))}%`;
+  } else if (st !== "idle") {
+    eyebrow = "Último resultado";
+    if (status.last_result_epoch) sub = `${sub ? sub + " · " : ""}${fmt(status.last_result_epoch, { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
+  }
+  if (st === "idle" && !status.calibrated) sub = "Nenhum compartimento calibrado: calibre na aba Técnico.";
+  else if (st === "idle" && !status.clock_valid) sub = "Aguardando o relógio: confira a internet (Wi-Fi).";
+  else if (st === "idle" && !status.settings.enabled) sub = "Lembretes pausados.";
+  hero.className = "hero " + kind;
+  $("hero-icon").setAttribute("href", "#" + ic);
+  $("hero-eyebrow").textContent = eyebrow;
+  $("hero-title").textContent = title;
+  $("hero-sub").textContent = sub;
+  $("hero-icon").parentElement.classList.toggle("pulse", st === "monitoring");
+}
+
+function renderStatus() {
+  if (!status) return;
+  const s = status.settings;
+  hasDaysField = typeof s.days === "number";
+  $("banner-firmware").classList.toggle("show", !hasDaysField && !preview);
+  if (!dirty) {
+    form = { time: `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")}`,
+             days: hasDaysField ? s.days : 127, window: s.window_s, late: s.late_s, enabled: s.enabled };
+    renderForm();
+  }
+  $("wifi-icon").setAttribute("href", status.wifi_connected ? "#i-wifi" : "#i-wifi-off");
+  if (status.wifi_connected) { setChip($("wifi-chip"), "ok", "Conectado"); $("wifi-text").textContent = `Sinal ${status.rssi} dBm`; }
+  else { setChip($("wifi-chip"), "warn", status.wifi_configured ? "Sem conexão" : "Não configurado");
+         $("wifi-text").textContent = status.wifi_configured ? "Procurando a rede salva" : "Cadastre a rede abaixo"; }
+  if (status.telegram_configured) { setChip($("tg-chip"), "ok", "Configurado");
+    $("tg-text").textContent = status.notify_pending ? `${status.notify_pending} mensagem(ns) aguardando envio` : "Mensagens em dia"; }
+  else { setChip($("tg-chip"), "warn", "Não configurado"); $("tg-text").textContent = "Cadastre o bot abaixo"; }
+  $("clock-text").textContent = status.clock_valid ?
+    `${fmt(status.epoch, { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${status.clock_source === "sntp" ? "pela internet" : "ajuste manual"}` :
+    "Aguardando a internet";
+  renderHero(); renderOrganizer();
+}
+
+// ---------- Activity feed ----------
+function feed(kind, ic, text, epoch) {
+  $("feed-empty").style.display = "none";
+  const li = document.createElement("li"); li.className = kind;
+  const when = epoch ? fmt(epoch, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) :
+    new Date().toLocaleTimeString("pt-BR", { timeZone: TZ });
+  li.innerHTML = `<span class="ic">${icon(ic)}</span><span class="msg"></span><time>${when}</time>`;
+  li.querySelector(".msg").textContent = text;
+  $("feed").prepend(li);
+  while ($("feed").children.length > 40) $("feed").lastChild.remove();
+}
+function toast(text, error = false) {
+  const t = $("toast"); t.textContent = text; t.className = "toast show" + (error ? " error" : "");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.className = "toast", 3200);
+}
+
+function onEvent(e) {
+  switch (e.event) {
+    case "status": status = e; statusAt = Date.now(); renderStatus(); renderTech(); break;
+    case "image": {
+      if (e.width !== 160 || e.height !== 120) break;
+      const bin = atob(e.gray_base64 || ""); if (bin.length !== 160 * 120) break;
+      const g = frame.getContext("2d"), img = g.createImageData(160, 120);
+      for (let i = 0; i < bin.length; i++) { const v = bin.charCodeAt(i); img.data.set([v, v, v, 255], 4 * i); }
+      g.putImageData(img, 0, 0); hasFrame = true; drawShot(); break; }
+    case "reply": {
+      const p = pending.get(e.id); if (p) { pending.delete(e.id); clearTimeout(p.timer); p.resolve(e); }
+      break; }
+    case "transition": {
+      const [kind, ic, title] = STATES[e.state] || STATES.idle;
+      const day = e.day >= 0 ? ` (${DAYS[e.day].toLowerCase()})` : "";
+      if (e.state === "armed") break;
+      feed(kind, ic, `${e.state === "monitoring" ? "Horário da dose: verificando" : title}${day}${e.demo ? " · teste" : ""}`, e.epoch);
+      if (["removed", "late_removed", "not_loaded", "alert", "fault"].includes(e.state)) { if (e.state.includes("removed") || e.state === "not_loaded") readings[e.day] = "empty"; renderOrganizer(); }
+      break; }
+    case "observation":
+      if (e.day >= 0 && e.day < 7) { readings[e.day] = e.label; lastObs[e.day] = e; if (collecting) collecting.add(e.day); renderOrganizer(); renderCal(); }
+      break;
+    case "notify":
+      if (e.delivered) feed("info", "i-send", `Mensagem entregue no Telegram${e.photo ? " com foto" : ""}`, e.epoch);
+      else if (e.error) feed("warn", "i-alert", "Telegram: " + e.error, e.epoch);
+      else if (e.final) feed("danger", "i-x", `Telegram recusou a mensagem (HTTP ${e.status})`, e.epoch);
+      break;
+    case "wifi": feed(e.connected ? "ok" : "warn", e.connected ? "i-wifi" : "i-wifi-off", e.connected ? "Wi-Fi conectado" : "Wi-Fi desconectado", e.epoch); break;
+    case "clock": feed("ok", "i-clock", "Relógio acertado pela internet", e.epoch); break;
+    case "telegram_command": feed("info", "i-message", `Cuidador pediu ${e.command} pelo Telegram`, e.epoch); break;
+    case "boot": firmware = e.version || ""; feed("info", "i-refresh", `Aparelho ligado (versão ${e.version})`, e.epoch); break;
+  }
+}
+
+// ---------- Serial (Web Serial API) ----------
+const preview = new URLSearchParams(location.search).has("preview");
+async function connect() {
+  if (port) { await disconnect(); return; }
+  try {
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x1A86 }, { usbVendorId: 0x10C4 }, { usbVendorId: 0x0403 }] });
+    await port.open({ baudRate: 115200, bufferSize: 65536 });
+    // Release DTR/RTS: on the ESP32-CAM programmer they drive reset and boot mode.
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    writer = port.writable.getWriter();
+    setConnected(true);
+    reading = readLoop(port);
+    await send("status");
+  } catch (err) {
+    if (err.name !== "NotFoundError") toast(err.name === "NetworkError" ? "Porta ocupada: feche o panel.py ou outra aba conectada e tente de novo." : "Não foi possível conectar: " + err.message, true);
+    await disconnect();
+  }
+}
+let reading = null;
+async function disconnect() {
+  const p = port;
+  port = null; setConnected(false);   // stops readLoop from taking a new reader
+  if (!p) return;
+  try { reader && await reader.cancel(); } catch {}
+  try { reading && await reading; } catch {}   // wait until the reader lock is released
+  try { writer && writer.releaseLock(); } catch {}
+  try { await p.close(); } catch (err) { console.warn("close", err); }
+  writer = reader = reading = null;
+}
+async function readLoop(p) {
+  const decoder = new TextDecoder(); let buffer = "";
+  try {
+    while (port === p && p.readable) {
+      reader = p.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let nl;
+          while ((nl = buffer.indexOf("\n")) >= 0) {
+            const line = buffer.slice(0, nl).trim(); buffer = buffer.slice(nl + 1);
+            if (line) onLine(line);
+          }
+          if (buffer.length > 200000) buffer = "";
+        }
+      } finally { reader.releaseLock(); reader = null; }
+    }
+  } catch (err) { if (port === p) toast("Conexão USB perdida.", true); }
+  if (port === p) { reading = null; await disconnect(); }   // lost the board: clean up without waiting on itself
+}
+function send(cmd, args = {}, timeout = 30000) {
+  if (preview) return Promise.resolve({ ok: true, message: "Pré-visualização" });
+  if (!writer) { toast("Conecte o aparelho primeiro.", true); return Promise.resolve({ ok: false }); }
+  const id = ++seq, line = JSON.stringify({ cmd, id, ...args }) + "\n";
+  if (cmd !== "status") logCommand(cmd, args);
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { pending.delete(id); resolve({ ok: false, message: "O aparelho não respondeu." }); }, timeout);
+    pending.set(id, { resolve, timer });
+    writer.write(new TextEncoder().encode(line)).catch(() => { clearTimeout(timer); pending.delete(id); resolve({ ok: false, message: "Falha ao enviar pela USB." }); });
+  });
+}
+function setConnected(on) {
+  setChip($("conn-chip"), on ? "ok" : "", on ? "Conectado" : "Desconectado");
+  $("connect").querySelector("span").textContent = on ? "Desconectar" : "Conectar aparelho";
+  $("connect").classList.toggle("primary", !on); $("connect").classList.toggle("ghost", on);
+  if (!on && !preview) {
+    status = null; $("hero").className = "hero idle"; $("hero-icon").setAttribute("href", "#i-plug");
+    $("hero-eyebrow").textContent = "Aparelho"; $("hero-title").textContent = "Conecte o aparelho pela USB";
+    $("hero-sub").textContent = "Clique em “Conectar aparelho” e escolha a porta da placa."; $("countdown").hidden = true;
+    renderTech();
+  }
+}
+
+// ---------- Actions ----------
+async function busy(button, task) {
+  button.disabled = true;
+  try { return await task(); } finally { button.disabled = false; }
+}
+$("connect").addEventListener("click", connect);
+$("days").addEventListener("click", ev => {
+  const b = ev.target.closest(".day"); if (!b) return;
+  form.days ^= 1 << Number(b.dataset.day); dirty = true; renderDays(); renderOrganizer();
+});
+document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+  form.days = Number(b.dataset.preset); dirty = true; renderDays(); renderOrganizer();
+}));
+for (const id of ["window", "late"]) $(id).addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  form[b.dataset.key] = Number(b.dataset.value); dirty = true;
+  renderSeg(id, id === "window" ? WINDOWS : LATES, form[b.dataset.key], b.dataset.key);
+});
+$("time").addEventListener("input", () => { form.time = $("time").value; dirty = true; });
+$("enabled").addEventListener("change", () => { form.enabled = $("enabled").checked; dirty = true; });
+
+$("schedule-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  if (!form.time) { toast("Escolha o horário.", true); return; }
+  if (!form.days) { toast("Escolha ao menos um dia da semana.", true); return; }
+  const [hour, minute] = form.time.split(":").map(Number);
+  busy($("save"), async () => {
+    const r = await send("set", { hour, minute, window_s: form.window, late_s: form.late, enabled: form.enabled, days: form.days });
+    if (r.ok) { dirty = false; $("saved").classList.add("show"); setTimeout(() => $("saved").classList.remove("show"), 3000);
+      feed("ok", "i-calendar", `Horário salvo: ${form.time}, ${DAYS.filter((_, i) => form.days & (1 << i)).map(d => d.slice(0, 3)).join(" ")}`); send("status"); }
+    else toast(r.message === "Parametros invalidos" ? "O aparelho recusou esses valores." : (r.message || "Falha ao salvar."), true);
+  });
+});
+$("check").addEventListener("click", () => busy($("check"), async () => {
+  collecting = new Set();
+  const r = await send("sample");
+  const seen = collecting; collecting = null;
+  if (!r.ok) { toast(r.message === "Nenhum compartimento calibrado" ? "Nenhum compartimento calibrado ainda." : (r.message || "Falha na leitura."), true); return; }
+  const with_ = [...seen].filter(d => readings[d] === "present").map(d => DAYS[d].slice(0, 3));
+  feed("info", "i-camera", `Conferência: ${with_.length ? "dose em " + with_.join(", ") : "nenhum compartimento com dose"}`);
+}));
+$("test-notify").addEventListener("click", () => busy($("test-notify"), async () => {
+  const r = await send("test_notify");
+  r.ok ? toast("Mensagem de teste enviada: confira o celular.") : toast(r.message?.includes("Configure") ? "Cadastre o Telegram primeiro." : (r.message || "Falha."), true);
+}));
+$("test").addEventListener("click", () => busy($("test"), async () => {
+  const day = Number($("test-day").value);
+  const r = await send("arm", { delay_s: 10, day });
+  if (r.ok) { toast(`Teste de ${DAYS[day].toLowerCase()} começa em 10 s.`); feed("info", "i-play", `Teste armado: ${DAYS[day].toLowerCase()}`); send("status"); }
+  else toast(r.message?.includes("calibre") ? "Esse compartimento ainda não foi calibrado." : (r.message || "Falha ao armar o teste."), true);
+}));
+$("wifi-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  busy(ev.submitter, async () => {
+    const r = await send("wifi", { ssid: $("ssid").value, password: $("password").value });
+    $("password").value = "";
+    r.ok ? toast("Wi-Fi salvo: conectando…") : toast("Rede inválida: nome até 32 caracteres; senha vazia ou de 8 a 63.", true);
+  });
+});
+$("tg-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  busy(ev.submitter, async () => {
+    const r = await send("telegram", { token: $("token").value.trim(), chat_id: $("chat").value.trim() });
+    $("token").value = "";
+    r.ok ? toast("Telegram salvo.") : toast("Confira o token e o chat_id.", true);
+  });
+});
+
+// ---------- Tabs ----------
+function showTab(name) {
+  for (const t of ["care", "tech"]) {
+    $(`tab-${t}`).hidden = t !== name;
+    $(`tab-btn-${t}`).setAttribute("aria-selected", String(t === name));
+  }
+  $("brand-sub").textContent = name === "tech" ? "Painel técnico" : "Painel do cuidador";
+  try { localStorage.setItem("tab", name); } catch {}
+  if (name === "tech") drawShot();
+}
+$("tab-btn-care").addEventListener("click", () => showTab("care"));
+$("tab-btn-tech").addEventListener("click", () => showTab("tech"));
+
+// ---------- Technical tab ----------
+const CAM_W = 320, CAM_H = 240, MIN_SIDE = 16;
+const SHORT = DAYS.map(d => d.slice(0, 3));
+const LABELS = { present: "Com dose", empty: "Vazio", unknown: "Inconclusivo" };
+let rois = DAYS.map(() => [0, 0, 0, 0]), roiDirty = false, drawing = null, dragStart = null, firmware = "";
+const lastObs = new Array(7).fill(null);
+const shot = $("shot"), sctx = shot.getContext("2d");
+const frame = document.createElement("canvas"); frame.width = 160; frame.height = 120;
+let hasFrame = false;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+$("target").innerHTML = `<option value="whole">Organizador inteiro (divide em 7)</option>
+  <option value="same">O mesmo retângulo para todos os dias</option>` +
+  DAYS.map((d, i) => `<option value="${i}">Só ${d.toLowerCase()}</option>`).join("");
+
+// Seven equal compartments along the longer side, Sunday first (top or left), as tools/protocol.py.
+function splitOrganizer([x, y, w, h], reverse) {
+  const parts = [];
+  for (let i = 0; i < 7; i++) {
+    if (w >= h) { const a = x + Math.floor(i * w / 7), b = x + Math.floor((i + 1) * w / 7); parts.push([a, y, b - a, h]); }
+    else { const a = y + Math.floor(i * h / 7), b = y + Math.floor((i + 1) * h / 7); parts.push([x, a, w, b - a]); }
+  }
+  return reverse ? parts.reverse() : parts;
+}
+function drawShot() {
+  const k = shot.width / CAM_W;
+  sctx.fillStyle = "#1E293B"; sctx.fillRect(0, 0, shot.width, shot.height);
+  if (hasFrame) { sctx.imageSmoothingEnabled = true; sctx.drawImage(frame, 0, 0, shot.width, shot.height); }
+  sctx.lineWidth = 3; sctx.font = "700 22px Figtree, sans-serif"; sctx.textBaseline = "top";
+  rois.forEach(([x, y, w, h], d) => {
+    if (!w) return;
+    const color = w < MIN_SIDE || h < MIN_SIDE ? "#FF6B6B" : "#FFCE45";
+    sctx.strokeStyle = color; sctx.strokeRect(x * k, y * k, w * k, h * k);
+    const tw = sctx.measureText(SHORT[d]).width;
+    sctx.fillStyle = "rgba(15, 23, 42, .78)"; sctx.fillRect(x * k + 3, y * k + 3, tw + 10, 28);
+    sctx.fillStyle = color; sctx.fillText(SHORT[d], x * k + 8, y * k + 7);
+  });
+  if (drawing) {
+    const [x, y, w, h] = drawing;
+    sctx.setLineDash([8, 5]); sctx.strokeStyle = "#5CD6FF"; sctx.strokeRect(x * k, y * k, w * k, h * k); sctx.setLineDash([]);
+  }
+  $("shot-empty").hidden = hasFrame;
+  const marked = SHORT.filter((_, d) => rois[d][2]);
+  const small = SHORT.filter((_, d) => rois[d][2] && (rois[d][2] < MIN_SIDE || rois[d][3] < MIN_SIDE));
+  $("roi-text").textContent = (marked.length ? `Marcados: ${marked.join(" ")}` : "Nenhum compartimento marcado.") +
+    (small.length ? ` · Pequenos demais (mínimo ${MIN_SIDE} px): ${small.join(" ")}` : "") +
+    (roiDirty ? " · Alterações ainda não salvas." : "");
+}
+function camPoint(ev) {
+  const r = shot.getBoundingClientRect();
+  return [clamp(Math.round((ev.clientX - r.left) / r.width * CAM_W), 0, CAM_W), clamp(Math.round((ev.clientY - r.top) / r.height * CAM_H), 0, CAM_H)];
+}
+shot.addEventListener("pointerdown", ev => { dragStart = camPoint(ev); shot.setPointerCapture(ev.pointerId); });
+shot.addEventListener("pointermove", ev => {
+  if (!dragStart) return;
+  const [ex, ey] = camPoint(ev), [x, y] = dragStart;
+  drawing = [Math.min(x, ex), Math.min(y, ey), Math.abs(ex - x), Math.abs(ey - y)]; drawShot();
+});
+function endDrag() {
+  if (!dragStart) return;
+  const rect = drawing; dragStart = drawing = null;
+  if (rect && rect[2] >= 4 && rect[3] >= 4) {
+    const target = $("target").value;
+    if (target === "whole") rois = splitOrganizer(rect, $("reverse").checked);
+    else if (target === "same") rois = DAYS.map(() => [...rect]);
+    else rois[Number(target)] = rect;
+    roiDirty = true;
+  }
+  drawShot();
+}
+shot.addEventListener("pointerup", endDrag);
+shot.addEventListener("pointercancel", () => { dragStart = drawing = null; drawShot(); });
+$("reverse").addEventListener("change", () => {
+  // Same compartments, Sunday on the other end: only the day assignment is reversed.
+  if (rois.every(r => r[2]) && new Set(rois.map(r => r.join())).size === 7) { rois.reverse(); roiDirty = true; drawShot(); }
+});
+$("clear-roi").addEventListener("click", () => {
+  const target = $("target").value;
+  if (/^\d$/.test(target)) rois[Number(target)] = [0, 0, 0, 0]; else rois = DAYS.map(() => [0, 0, 0, 0]);
+  roiDirty = true; drawShot();
+});
+$("snapshot").addEventListener("click", () => busy($("snapshot"), async () => {
+  const r = await send("snapshot");
+  if (!r.ok) toast(r.message || "Falha ao capturar.", true);
+}));
+$("save-rois").addEventListener("click", () => busy($("save-rois"), async () => {
+  if (rois.some(r => r[2] && (r[2] < MIN_SIDE || r[3] < MIN_SIDE))) { toast(`Compartimento menor que ${MIN_SIDE} px: marque de novo.`, true); return; }
+  if (!rois.some(r => r[2])) { toast("Marque ao menos um compartimento.", true); return; }
+  const r = await send("set", { rois });
+  if (r.ok) { roiDirty = false; readings.fill(null); lastObs.fill(null); drawShot(); toast("Compartimentos salvos: agora calibre o vazio."); send("status"); }
+  else toast(r.message || "O aparelho recusou os compartimentos.", true);
+}));
+
+function renderCal() {
+  $("cal-body").innerHTML = DAYS.map((d, i) => {
+    const info = status?.days?.[i] || {}, o = lastObs[i];
+    const cal = !status ? "—" : !info.configured ? "Sem compartimento" : info.calibrated ? "Sim" : "Não";
+    const read = o ? `<span class="tag ${o.label}">${LABELS[o.label] || o.label}</span> · mancha ${o.blob}` : "—";
+    return `<tr><td>${d}</td><td>${cal}</td><td class="num">${info.calibrated ? info.noise ?? "—" : "—"}</td><td>${read}</td></tr>`;
+  }).join("");
+}
+function renderTech() {
+  renderCal();
+  if (!status) { $("kv").innerHTML = ""; return; }
+  const s = status.settings;
+  if (!roiDirty && Array.isArray(s.rois)) { rois = s.rois.map(r => [...r]); drawShot(); }
+  if (document.activeElement !== $("profile") && typeof s.profile === "number") $("profile").value = String(s.profile);
+  const st = (STATES[status.state] || STATES.idle)[2];
+  const rows = [
+    ["Estado", `${st} (${status.state})${status.demo ? " · teste" : ""}`],
+    ...(firmware ? [["Firmware", firmware]] : []),
+    ["Câmera", status.camera_ready ? "pronta" : "indisponível"],
+    ["Relógio", status.clock_valid ? `${fmt(status.epoch, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })} (${status.clock_source})` : "sem hora"],
+    ["Agenda", `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")} · prazo ${s.window_s} s · extra ${s.late_s} s${s.enabled ? "" : " · pausada"}`],
+    ["Detecção", `mancha mínima ${s.min_cells ?? "—"} células`],
+    ["Fila do Telegram", String(status.notify_pending ?? 0)],
+    ["Memória livre", status.heap ? `${Math.round(status.heap / 1024)} KB (mínimo ${Math.round(status.min_heap / 1024)} KB)` : "—"],
+  ];
+  $("kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd></dd>`).join("");
+  [...$("kv").querySelectorAll("dd")].forEach((dd, i) => dd.textContent = rows[i][1]);
+}
+async function techCommand(button, cmd, args, timeout, okText) {
+  return busy(button, async () => {
+    const r = await send(cmd, args, timeout);
+    r.ok ? toast(okText || r.message || "Feito.") : toast(r.message || "Falha.", true);
+    send("status"); return r;
+  });
+}
+$("cal-empty").addEventListener("click", () => techCommand($("cal-empty"), "calibrate", { label: "empty" }, 90000).then(r => { if (r?.ok) { readings.fill(null); renderOrganizer(); } }));
+$("cal-present").addEventListener("click", () => techCommand($("cal-present"), "calibrate", { label: "present" }, 90000));
+$("sample-all").addEventListener("click", () => techCommand($("sample-all"), "sample", { notify: true }, 60000));
+$("cal-clear").addEventListener("click", () => {
+  if (confirm("Apagar a calibração de todos os dias? Será preciso calibrar o vazio de novo.")) techCommand($("cal-clear"), "clear_calibration", {});
+});
+$("apply-profile").addEventListener("click", () => {
+  if (confirm("Trocar a pinagem apaga as calibrações. Continuar?")) techCommand($("apply-profile"), "set", { profile: Number($("profile").value) });
+});
+$("cancel").addEventListener("click", () => techCommand($("cancel"), "cancel", {}));
+$("set-time").addEventListener("click", () => techCommand($("set-time"), "time", { epoch: Math.floor(Date.now() / 1000) }));
+$("refresh").addEventListener("click", () => send("status"));
+
+// ---------- USB log: on screen, and saved by tools/cuidador.py in logs/ ----------
+const SECRETS = ["password", "token"];
+let serverLog = [], serverLogOk = !preview;
+function logLine(text, cls = "") {
+  const el = $("log"), atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+  const line = document.createElement("div"); if (cls) line.className = cls;
+  line.textContent = `${new Date().toLocaleTimeString("pt-BR", { timeZone: TZ })} ${text}`;
+  el.append(line);
+  while (el.childElementCount > 400) el.firstChild.remove();
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+function describe(e) {
+  const f = n => typeof n === "number" ? n.toFixed(1) : "—";
+  switch (e.event) {
+    case "status": return null;
+    case "image": return [`imagem ${e.width}×${e.height} recebida`, "dim"];
+    case "reply": return [`${e.ok ? "✓" : "✗"} ${e.message}`, e.ok ? "ok" : "err"];
+    case "observation": return [`${SHORT[e.day] ?? e.day}: ${LABELS[e.label] || e.label} · mancha ${e.blob}/${e.min_cells} · diferença ${f(e.change)} (limiar ${e.threshold}) · movimento ${f(e.motion_roi)}${e.stable ? "" : " · INSTÁVEL"}`,
+      e.label === "unknown" ? "err" : ""];
+    case "notify": return [`Telegram: ${e.delivered ? "entregue" : e.error || `HTTP ${e.status}`}${e.photo ? " (com foto)" : ""} · fila ${e.pending}`, e.delivered ? "ok" : "err"];
+    case "transition": return [`estado ${e.from} → ${e.state} (${SHORT[e.day] ?? "—"})${e.demo ? " · teste" : ""}`, ""];
+    default: { const t = JSON.stringify(e); return [t.length > 300 ? t.slice(0, 300) + "…" : t, ""]; }
+  }
+}
+function onLine(line) {
+  if (serverLogOk) serverLog.push(line);
+  if (!line.startsWith("{")) return;
+  let e; try { e = JSON.parse(line); } catch { return; }
+  const d = describe(e); if (d) logLine(d[0], d[1]);
+  onEvent(e);
+}
+function logCommand(cmd, args) {
+  const safe = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, SECRETS.includes(k) && v ? "***" : v]));
+  const shown = cmd === "set" && safe.rois ? { ...safe, rois: "[7 compartimentos]" } : safe;
+  logLine(`> ${cmd}${Object.keys(shown).length ? " " + JSON.stringify(shown) : ""}`, "out");
+}
+setInterval(async () => {
+  if (!serverLog.length || !serverLogOk) return;
+  const body = serverLog.join("\n") + "\n"; serverLog = [];
+  try {
+    const r = await fetch("/log", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+    if (r.ok) { const where = r.headers.get("X-Log-File"); if (where) $("log-where").textContent = `Comandos e eventos da placa · gravado em ${where}`; }
+    else serverLogOk = false;   // older cuidador.py without /log
+  } catch { serverLogOk = false; }
+}, 2000);
+$("log-clear").addEventListener("click", () => { $("log").textContent = ""; });
+
+// Countdown and progress tick between status events.
+setInterval(() => { if (status) renderHero(); }, 1000);
+setInterval(() => { if (writer) send("status"); }, 15000);
+
+// ---------- Boot ----------
+renderForm(); renderOrganizer(); renderTech(); drawShot();
+{ let tab = location.hash === "#tecnico" ? "tech" : null;
+  try { tab = tab || localStorage.getItem("tab"); } catch {}
+  showTab(tab === "tech" ? "tech" : "care"); }
+if (!("serial" in navigator) && !preview) { $("banner-browser").classList.add("show"); $("connect").disabled = true; }
+if (preview) {
+  $("banner-preview").classList.add("show"); setConnected(true);
+  const now = Math.floor(Date.now() / 1000), next = now + 3 * 3600 + 25 * 60;
+  onEvent({ event: "status", state: "armed", day: today(), ms: 1000, epoch: now, next_epoch: next, demo: false,
+    clock_valid: true, clock_source: "sntp", calibrated: true, wifi_configured: true, wifi_connected: true, rssi: -48,
+    telegram_configured: true, notify_pending: 0, last_result: "removed", last_result_epoch: now - 5 * 3600,
+    days: DAYS.map((_, d) => ({ configured: true, calibrated: true, noise: 7 + d % 3, threshold: 20 })),
+    camera_ready: true, heap: 152000, min_heap: 98000,
+    settings: { hour: 8, minute: 0, window_s: 1800, late_s: 1800, enabled: true, days: 62, profile: 2, min_cells: 12,
+                rois: splitOrganizer([24, 78, 272, 92], false) } });
+  firmware = "3.0.0 (exemplo)";
+  { // Example camera frame: table, organizer body and seven wells, a few with a pill.
+    const g = frame.getContext("2d");
+    g.fillStyle = "#8a8a8a"; g.fillRect(0, 0, 160, 120); g.fillStyle = "#cfcfcf"; g.fillRect(10, 36, 140, 50);
+    for (let i = 0; i < 7; i++) { g.fillStyle = "#b5b5b5"; g.fillRect(13 + i * 19.4, 40, 16, 42);
+      if ([1, 2, 3, 5].includes(i)) { g.fillStyle = "#f4f4f4"; g.beginPath(); g.arc(21 + i * 19.4, 61, 4.5, 0, 7); g.fill(); } }
+    hasFrame = true; drawShot();
+  }
+  ["present", "present", "present", "empty", "present", "present", "unknown"].forEach((l, d) =>
+    onEvent({ event: "observation", day: d, label: l, blob: l === "present" ? 70 + d : l === "unknown" ? 8 : 0 }));
+  logLine("> calibrate {\"label\":\"empty\"}", "out"); logLine("✓ Vazio salvo (dom seg ter qua qui sex sáb)", "ok");
+  onEvent({ event: "transition", state: "removed", day: today(), epoch: now - 5 * 3600 });
+  onEvent({ event: "notify", delivered: true, photo: true, epoch: now - 5 * 3600 + 3 });
+}
+</script>
+</body>
+</html>

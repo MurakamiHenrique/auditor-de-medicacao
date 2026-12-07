@@ -38,6 +38,26 @@ def pgm_image(event):
     return b"P5\n160 120\n255\n" + data
 
 
+CAMERA = (320, 240)  # firmware frame; the USB preview is half of it
+DAYS = ("Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado")
+MIN_SIDE = 16  # smallest compartment side accepted by the firmware, in camera pixels
+
+
+def split_organizer(rect, reverse=False):
+    """Seven equal compartments along the longer side of `rect` [x, y, w, h], Sunday first
+    (top or left); `reverse` puts Sunday at the bottom or right."""
+    x, y, w, h = rect
+    parts = []
+    for i in range(7):
+        if w >= h:
+            a, b = x + i * w // 7, x + (i + 1) * w // 7
+            parts.append([a, y, b - a, h])
+        else:
+            a, b = y + i * h // 7, y + (i + 1) * h // 7
+            parts.append([x, a, w, b - a])
+    return parts[::-1] if reverse else parts
+
+
 class LineBuffer:
     """Accumulate partial UART reads; a serial timeout is not a line boundary."""
     def __init__(self):

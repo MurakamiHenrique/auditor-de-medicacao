@@ -4,7 +4,7 @@ Este documento explica o código do Auditor Visual de Medicação (versão 2.0.0
 
 ## Objetivo e escopo
 
-O equipamento observa **um compartimento** e, **uma vez por dia**, no horário configurado, compara a cena com uma referência calibrada do compartimento vazio: qualquer objeto que apareça nele é tratado como dose. O processamento e a decisão ocorrem no ESP32. O resultado é enviado ao cuidador pelo Telegram. Depois de configurado, o aparelho funciona apenas ligado a uma fonte, sem computador. A retirada visual não comprova a ingestão, não identifica medicamentos e não reconhece pessoas.
+O equipamento observa um **porta-comprimidos semanal sem tampas** (7 compartimentos, domingo a sábado) e, **uma vez por dia**, no horário configurado, compara o **compartimento do dia** com a referência calibrada dele vazio: qualquer objeto que apareça nele é tratado como dose. O processamento e a decisão ocorrem no ESP32. O resultado é enviado ao cuidador pelo Telegram. Depois de configurado, o aparelho funciona apenas ligado a uma fonte, sem computador. A retirada visual não comprova a ingestão, não identifica medicamentos e não reconhece pessoas.
 
 A agenda arma sozinha quando há hora válida (SNTP), câmera e calibração. A retirada só é confirmada depois de a dose ter sido vista na janela e de duas observações consecutivas de vazio. Uma cena ambígua, instável, escura, saturada ou encoberta gera resultado inconclusivo ou falha, nunca uma retirada automática.
 
@@ -12,11 +12,11 @@ A agenda arma sozinha quando há hora válida (SNTP), câmera e calibração. A 
 
 `Documentacao/Tarefa 02 - Turma 3.docx` é a especificação consolidada original. Para o projeto final, o grupo revisou o escopo:
 
-- O aparelho deve operar sem computador. O PC só cadastra Wi-Fi, Telegram, horário, ROI e calibração.
+- O aparelho deve operar sem computador. O PC só cadastra Wi-Fi, Telegram, horário, compartimentos e calibração.
 - A hora vem de Wi-Fi + SNTP, em vez de ser ajustada pela serial a cada boot.
 - A verificação é diária e rearma sozinha, em vez de exigir rearmamento manual.
-- O cuidador é avisado pelo Telegram, com foto nos casos que exigem conferência. Não há buzzer nem botão.
-- O MVP tem um compartimento e uma dose por dia. O organizador semanal de 7 compartimentos é extensão futura.
+- O cuidador é avisado pelo Telegram, com foto do organizador. Não há buzzer nem botão.
+- Uma dose por dia, no compartimento do dia da semana (identificação binária presente/ausente). Um dia sem compartimento marcado não é verificado; uma caixa de um compartimento reposta todo dia usa a mesma ROI nos 7 dias.
 
 O projeto usa o driver oficial [esp32-camera](https://github.com/espressif/esp32-camera), que suporta ESP32 e OV2640. Não há CNN nem pesos artificiais: o classificador é uma comparação explicável e embarcada.
 
@@ -34,7 +34,7 @@ A placa RoboCore tem ESP32 clássico, câmera OV2640, Wi-Fi com antena integrada
 - `main/notify.cpp`: tarefa do Telegram com fila, novas tentativas, `sendMessage` e `sendPhoto` por HTTPS.
 - `main/events.cpp`: eventos JSON na serial, compartilhados pelos módulos.
 - `main/app_main.cpp`: inicialização, agenda diária, comandos JSON, calibração, transições e textos dos avisos.
-- `tools/panel.py`: painel Tkinter com abas de câmera, agenda e Wi-Fi/Telegram, snapshots, ROI e logs.
+- `tools/panel.py`: painel Tkinter com abas de câmera, agenda e Wi-Fi/Telegram, snapshots, marcação dos 7 compartimentos e logs.
 - `tools/console.py`: console serial sem interface gráfica.
 - `tools/evaluate.py`: rótulos humanos, matriz de confusão e metas.
 - `tools/build.py`: compilação e upload no Windows, macOS e Linux (`tools/build.ps1` é um atalho no Windows).
@@ -47,28 +47,28 @@ O firmware inicializa NVS, lê a configuração, prepara a UART0 em 115200 8N1 e
 
 Configuração, calibração e credenciais sobrevivem ao reset; hora, resultado e verificação em andamento não. Após o SNTP, a agenda arma sozinha. Quando a agenda arma, ou após 2 minutos, o cuidador recebe 🔌 “Auditor ligado”, com o motivo do reinício, eventuais pendências (sem hora, câmera indisponível, sem calibração) e a próxima verificação.
 
-O registro NVS possui versão e checksum FNV-1a. Erro de leitura, versão ou checksum não apaga a memória automaticamente: o firmware volta aos padrões e informa o erro. Alterar perfil ou ROI apaga as referências, porque elas não servem para outra geometria.
+Os registros NVS (configuração em `config`, referência de cada dia em `cal0`…`cal6`) possuem versão e checksum FNV-1a. Erro de leitura, versão ou checksum não apaga a memória automaticamente: o firmware volta aos padrões e informa o erro; uma referência danificada só descalibra o seu dia. Alterar o perfil ou qualquer compartimento apaga todas as referências, porque o entorno de cada uma depende da posição de todos.
 
 ## Pipeline de visão
 
-A câmera captura JPEG QQVGA, 160 × 120, com um framebuffer. O primeiro buffer de cada leitura é descartado. O JPEG é decodificado para RGB888 em 57.600 bytes e convertido para cinza com `gray = (77*R + 150*G + 29*B) >> 8`. O JPEG original (até 16 KB) é guardado como foto da última leitura.
+A câmera captura JPEG QVGA, 320 × 240, com um framebuffer na PSRAM (32 KB). O primeiro buffer de cada leitura é descartado. O JPEG é decodificado para RGB888 em 230.400 bytes (PSRAM) e convertido para cinza com `gray = (77*R + 150*G + 29*B) >> 8`. Cada leitura usa dois quadros consecutivos, guardados na PSRAM; todos os compartimentos analisados numa leitura usam o mesmo par. O JPEG original (até 32 KB) é guardado como foto da última leitura. Sem PSRAM a câmera não inicia.
 
-A ROI deve estar dentro da imagem, ter no mínimo 32 × 32 pixels e ocupar no máximo 75% da cena. Ela é reduzida a 32 × 32 por médias de blocos. Até 192 pontos fora da ROI acompanham o entorno e ajudam a rejeitar deslocamento e mudança global de iluminação.
+Cada compartimento (ROI do dia) deve estar dentro da imagem, ter no mínimo 16 × 16 pixels e ocupar no máximo 75% da cena. Ele é reduzido a 32 × 32 por médias de blocos (num compartimento estreito, uma célula pode ser um só pixel). Até 192 pontos fora de **todos** os compartimentos acompanham o entorno e ajudam a rejeitar deslocamento e mudança global de iluminação; doses postas ou tiradas nos outros dias não alteram o entorno.
 
 A classificação compara a leitura com **uma única referência, o compartimento vazio**:
 
 - remove-se a mudança global de brilho (diferença mediana, `offset`);
 - uma célula mudou quando difere do vazio mais que `max(change, ruído + margin)`;
-- **presente** quando o maior grupo de células mudadas vizinhas tem pelo menos `min_cells`; **vazio** quando não passa de `min_cells/2` e há menos de `min_cells` células mudadas; o meio é inconclusivo;
+- **presente** quando o maior grupo de células fortes (diferença acima do dobro do limiar) que sobrevivem à erosão em cruz tem pelo menos `min_cells`; **vazio** quando não passa de `min_cells/2`; o meio é inconclusivo. Reflexos fracos e linhas de bordas deslocadas não formam esse grupo;
 - inconclusivo também com imagem escura/saturada, entorno diferente do vazio ou `offset` acima de `context_distance`.
 
 Assim, qualquer comprimido em qualquer posição é reconhecido. A estabilidade entre quadros e o entorno usam a média das diferenças.
 
 ## Calibração
 
-“Calibrar VAZIO” coleta cinco quadros; o primeiro define a cena e os seguintes precisam permanecer próximos dele. A referência é a média dos cinco, e o ruído é o pior percentil 99 de cada quadro contra essa média. “Conferir comprimido” (`label=present`) coleta cinco quadros com uma dose e só informa se ela se destaca (tamanho da mancha e diferença); nada é salvo. Uma calibração da versão anterior (cheio/vazio) não é reaproveitada: após a atualização, perfil, ROI e agenda são mantidos e é preciso calibrar o VAZIO de novo.
+“Calibrar VAZIO” (organizador todo vazio) coleta cinco quadros; o primeiro define a cena e, em cada compartimento marcado, os seguintes precisam permanecer próximos dele. A referência de cada dia é a média dos cinco, e o ruído é o pior percentil 99 de cada quadro contra essa média. “Conferir comprimidos” (`label=present`) coleta cinco quadros com as doses e lista os dias com comprimido, vazios e inconclusivos; nada é salvo. Ao atualizar de um firmware de um compartimento (NVS versão 3), perfil, agenda e limiares são mantidos, a ROI antiga é usada nos 7 dias e é preciso calibrar o VAZIO de novo (a resolução mudou).
 
-Padrões: ROI `[40,24,80,72]`, perfil `0`, horário `08:00`, janela de 60 s, intervalo de 5 s, observação extra após alerta de 1800 s, duas confirmações, `change` 20, `margin` 8, `min_cells` 6, distância de contexto 20 e estabilidade 8. Para uso real, uma tolerância de 30 min (`window_s=1800`) é mais adequada que os 60 s de demonstração.
+Padrões: nenhum compartimento marcado, perfil `0`, horário `08:00`, janela de 60 s, intervalo de 5 s, observação extra após alerta de 1800 s, duas confirmações, `change` 20, `margin` 8, `min_cells` 12, distância de contexto 20 e estabilidade 8. Para uso real, uma tolerância de 30 min (`window_s=1800`) é mais adequada que os 60 s de demonstração.
 
 ## Agenda e máquina de estados
 
@@ -93,7 +93,7 @@ Dentro da janela:
 
 ## Avisos ao cuidador
 
-Cada resultado gera um aviso no Telegram. `not_loaded`, `alert` e `fault` levam a foto JPEG 160 × 120 da janela atual. A tarefa de envio roda separada do laço de captura, aguarda o Wi-Fi, tenta até 20 vezes com espera crescente (até 5 min) e não repete erros 4xx, que indicam token ou chat errado. A fila guarda até 8 mensagens. Os avisos de teste (`arm` com `delay_s`) são marcados `[TESTE]`.
+O início da janela (⏰) e cada resultado geram um aviso no Telegram com a foto JPEG 320 × 240 da janela atual (a cópia fica na PSRAM enquanto aguarda o envio). Os avisos informam o dia do compartimento (“Dose de **segunda-feira**, 08:00”). A tarefa de envio roda separada do laço de captura, aguarda o Wi-Fi, tenta até 20 vezes com espera crescente (até 5 min) e não repete erros 4xx, que indicam token ou chat errado. A fila guarda até 8 mensagens. Os avisos de teste (`arm` com `delay_s`) são marcados `[TESTE]`.
 
 ## Protocolo USB
 
@@ -105,7 +105,7 @@ Comandos são JSON Lines terminados por LF, com no máximo 511 bytes:
 ```json
 {"cmd":"wifi","ssid":"casa","password":"segredo123","id":1}
 {"cmd":"telegram","token":"123456:ABC...","chat_id":"987654321","id":2}
-{"cmd":"set","profile":1,"roi":[40,24,80,72],"id":3}
+{"cmd":"set","profile":1,"rois":[[10,60,42,110],[52,60,42,110],[94,60,42,110],[136,60,42,110],[178,60,42,110],[220,60,42,110],[262,60,42,110]],"id":3}
 {"cmd":"calibrate","label":"empty","id":4}
 {"cmd":"calibrate","label":"present","id":5}   (opcional: só confere o contraste)
 {"cmd":"set","hour":8,"minute":0,"window_s":1800,"enabled":true,"id":6}
@@ -157,7 +157,7 @@ Limitações conhecidas:
 - A hora tem UTC−3 fixo.
 - A iluminação depende do ambiente.
 - A NVS não é criptografada.
-- A foto tem 160 × 120.
+- A foto tem 320 × 240; com o organizador inteiro na imagem, cada compartimento aparece pequeno.
 - O algoritmo não identifica medicamentos; reflexos, sombras, tampas, baixo contraste e comprimidos pequenos podem causar `unknown`.
 - A classificação não comprova ingestão.
 

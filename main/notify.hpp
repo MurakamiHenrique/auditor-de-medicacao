@@ -12,3 +12,6 @@ bool notify_configured();
 bool notify_send(const char *text, const uint8_t *jpeg = nullptr, size_t jpeg_len = 0);
 int notify_pending();
 int notify_last_status(); // last HTTP status (0 = none yet, -1 = transport error)
+// Commands the caregiver sent to the bot, read between notifications (only from the configured chat).
+enum class Request { None, Photo, Status, Help };
+Request notify_take_request(); // the oldest pending request, or None
